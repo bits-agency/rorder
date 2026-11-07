@@ -1,0 +1,169 @@
+import { useState } from 'react';
+import { Link, useOutletContext } from 'react-router-dom';
+import { ArrowDown, ArrowUp, Pencil, Plus, Star, Trash2 } from 'lucide-react';
+import ItemEditor from '../../components/ItemEditor';
+import { useFeedback } from '../../components/feedback';
+import { Skeleton } from '../../components/PageLoader';
+import { ErrorState } from '../../components/QueryState';
+import { useMutation, useQuery, useSession } from '../../api/react';
+import { formatNaira } from '../../utils/pricing';
+
+export default function MenuPage() {
+  const { tenant } = useOutletContext();
+  const session = useSession();
+  const { toast } = useFeedback();
+  const query = useQuery('getMenuAdmin', { tenantId: tenant.id });
+  const [editor, setEditor] = useState(null); // { item } where item is null for "new"
+  const [updateItem] = useMutation('updateMenuItem');
+  const [saveItem] = useMutation('saveMenuItem', { silent: true });
+  const [deleteItem] = useMutation('deleteMenuItem');
+  const [moveItem] = useMutation('moveMenuItem');
+
+  const canEdit = session.role !== 'kitchen';
+  const items = query.data?.items ?? [];
+  // Show items grouped the way customers see them: by category, in menu order.
+  const sections = [...tenant.categories, { id: '__none', name: 'Uncategorised' }]
+    .map((c) => ({ ...c, items: items.filter((m) => (m.categoryId === c.id) || (c.id === '__none' && !tenant.categories.some((x) => x.id === m.categoryId))) }))
+    .filter((c) => c.items.length > 0);
+
+  const save = async (item) => {
+    const result = await saveItem({ tenantId: tenant.id, item });
+    if (result.ok) {
+      setEditor(null);
+      toast.success(item.id ? 'Item updated.' : 'Item added.');
+    }
+    return result;
+  };
+
+  const remove = async (item) => {
+    const result = await deleteItem({ itemId: item.id });
+    if (result.ok) {
+      setEditor(null);
+      toast.success('Item deleted.');
+    }
+  };
+
+  return (
+    <>
+      <section className="card">
+        <div className="section-head">
+          <div>
+            <h2>Menu and stock</h2>
+            <span className="tiny">{items.filter((i) => i.isAvailable && !i.isHidden).length} of {items.length} items visible and in stock</span>
+          </div>
+          {canEdit && (
+            <button className="btn btn-primary btn-sm" onClick={() => setEditor({ item: null })} disabled={tenant.categories.length === 0}>
+              <Plus size={15} /> Add item
+            </button>
+          )}
+        </div>
+        {!canEdit && <p className="tiny" style={{ marginBottom: 10 }}>Kitchen accounts can mark items sold out. Everything else is managed by a manager.</p>}
+        {canEdit && tenant.categories.length === 0 && <p className="banner banner-warn" style={{ marginBottom: 10 }}>Create a category below first, then add items.</p>}
+
+        {query.loading ? (
+          <div style={{ display: 'grid', gap: 10 }} aria-busy="true">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} height={54} radius={14} />)}</div>
+        ) : query.error && !query.data ? (
+          <ErrorState error={query.error} onRetry={query.refetch} />
+        ) : items.length === 0 ? (
+          <div className="empty"><b>No menu items yet.</b><span>Add your first dish to put it on the storefront.</span></div>
+        ) : (
+          sections.map((section) => (
+            <div key={section.id} style={{ marginTop: 14 }}>
+              <h3 style={{ fontSize: '0.95rem', marginBottom: 8 }}>{section.name}</h3>
+              <div style={{ overflowX: 'auto' }}>
+                <table className="table table-menu table-stack">
+                  <thead><tr><th>Item</th><th>Price</th><th>Stock</th>{canEdit && <th>Visibility</th>}{canEdit && <th />}</tr></thead>
+                  <tbody>
+                    {section.items.map((m, index) => (
+                      <tr key={m.id} style={m.isHidden ? { opacity: 0.55 } : undefined}>
+                        <td>
+                          <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
+                            <img src={m.image} alt="" style={{ width: 44, height: 44, borderRadius: '50%', objectFit: 'cover', flex: 'none' }} />
+                            <div><b>{m.name}</b>{m.isFeatured && <Star size={12} fill="currentColor" style={{ marginLeft: 6, color: 'var(--brand)' }} aria-label="Featured" />}
+                              {m.modifierGroups.length > 0 && <div className="tiny">{m.modifierGroups.length} option group{m.modifierGroups.length === 1 ? '' : 's'}</div>}</div>
+                          </div>
+                        </td>
+                        <td data-label="Price"><b>{formatNaira(m.price)}</b></td>
+                        <td data-label="Stock">
+                          <button className={`btn btn-sm ${m.isAvailable ? 'btn-outline' : 'btn-danger'}`} onClick={() => updateItem({ itemId: m.id, patch: { isAvailable: !m.isAvailable } })}>
+                            {m.isAvailable ? 'In stock' : 'Sold out'}
+                          </button>
+                        </td>
+                        {canEdit && <td data-label="Visibility"><button className="btn btn-light btn-sm" onClick={() => updateItem({ itemId: m.id, patch: { isHidden: !m.isHidden } })}>{m.isHidden ? 'Hidden' : 'Shown'}</button></td>}
+                        {canEdit && (
+                          <td data-label="Actions">
+                            <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
+                              <button className="icon-btn" disabled={index === 0} onClick={() => moveItem({ itemId: m.id, direction: 'up' })} aria-label={`Move ${m.name} up`}><ArrowUp size={15} /></button>
+                              <button className="icon-btn" disabled={index === section.items.length - 1} onClick={() => moveItem({ itemId: m.id, direction: 'down' })} aria-label={`Move ${m.name} down`}><ArrowDown size={15} /></button>
+                              <button className="btn btn-light btn-sm" onClick={() => setEditor({ item: m })} aria-label={`Edit ${m.name}`}><Pencil size={14} /> Edit</button>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))
+        )}
+        <p className="tiny" style={{ marginTop: 12 }}>
+          Changes apply to new orders only. Storefront: <Link to={`/r/${tenant.slug}`} style={{ color: 'var(--brand-strong)', fontWeight: 600 }}>/r/{tenant.slug}</Link>
+        </p>
+      </section>
+
+      {canEdit && <CategoryManager tenant={tenant} itemCount={(id) => items.filter((m) => m.categoryId === id).length} />}
+
+      {editor && <ItemEditor item={editor.item} categories={tenant.categories} onSave={save} onDelete={remove} onClose={() => setEditor(null)} />}
+    </>
+  );
+}
+
+function CategoryManager({ tenant, itemCount }) {
+  const [add] = useMutation('addCategory', { silent: true });
+  const [rename] = useMutation('renameCategory', { silent: true });
+  const [remove] = useMutation('deleteCategory', { silent: true });
+  const [move] = useMutation('moveCategory');
+  const [name, setName] = useState('');
+  const [editing, setEditing] = useState(null);
+  const [editName, setEditName] = useState('');
+  const [error, setError] = useState('');
+
+  const run = async (promise) => {
+    const result = await promise;
+    setError(result.ok ? '' : result.error);
+    return result.ok;
+  };
+
+  return (
+    <section className="card" style={{ display: 'grid', gap: 12, maxWidth: 600 }}>
+      <h2 style={{ fontSize: '1.15rem' }}>Categories</h2>
+      {tenant.categories.map((c, i) => (
+        <div key={c.id} className="row">
+          {editing === c.id ? (
+            <form className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap' }} onSubmit={async (e) => { e.preventDefault(); if (await run(rename({ tenantId: tenant.id, categoryId: c.id, name: editName }))) setEditing(null); }}>
+              <input className="input" aria-label="Category name" autoFocus value={editName} onChange={(e) => setEditName(e.target.value)} />
+              <button className="btn btn-primary btn-sm">Save</button>
+              <button type="button" className="btn btn-light btn-sm" onClick={() => setEditing(null)}>Cancel</button>
+            </form>
+          ) : (
+            <>
+              <span><b>{c.name}</b> <span className="tiny">{itemCount(c.id)} item{itemCount(c.id) === 1 ? '' : 's'}</span></span>
+              <span className="row-wrap" style={{ flexWrap: 'nowrap' }}>
+                <button className="icon-btn" disabled={i === 0} aria-label={`Move ${c.name} up`} onClick={() => move({ tenantId: tenant.id, categoryId: c.id, direction: 'up' })}><ArrowUp size={15} /></button>
+                <button className="icon-btn" disabled={i === tenant.categories.length - 1} aria-label={`Move ${c.name} down`} onClick={() => move({ tenantId: tenant.id, categoryId: c.id, direction: 'down' })}><ArrowDown size={15} /></button>
+                <button className="btn btn-light btn-sm" onClick={() => { setEditing(c.id); setEditName(c.name); setError(''); }}>Rename</button>
+                <button className="icon-btn" aria-label={`Delete ${c.name}`} onClick={() => run(remove({ tenantId: tenant.id, categoryId: c.id }))}><Trash2 size={15} /></button>
+              </span>
+            </>
+          )}
+        </div>
+      ))}
+      <form className="row-wrap" style={{ flexWrap: 'nowrap' }} onSubmit={async (e) => { e.preventDefault(); if (await run(add({ tenantId: tenant.id, name }))) setName(''); }}>
+        <input className="input" aria-label="New category" placeholder="New category, e.g. Breakfast" value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="btn btn-outline btn-sm">Add</button>
+      </form>
+      {error && <p className="error-text" role="alert">{error}</p>}
+    </section>
+  );
+}

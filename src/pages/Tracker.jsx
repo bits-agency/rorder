@@ -1,0 +1,255 @@
+import { useState } from 'react';
+import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { Bike, Check, ChefHat, CircleCheck, CreditCard, LayoutGrid, MessageCircle, PackageCheck, Phone, Printer, Receipt, RotateCcw, XCircle } from 'lucide-react';
+import AppShell from '../components/AppShell';
+import { useFeedback } from '../components/feedback';
+import { Skeleton } from '../components/PageLoader';
+import { ErrorState } from '../components/QueryState';
+import { useMutation, useQuery } from '../api/react';
+import { formatNaira } from '../utils/pricing';
+import { formatTime, PAYMENT_METHOD_LABELS, STATUS_LABELS, statusFlow } from '../utils/orders';
+import { useDocumentMeta, useNoIndex } from '../utils/hooks';
+
+const STEP_META = {
+  placed: { icon: Receipt, desc: 'Waiting for the restaurant to accept.' },
+  preparing: { icon: ChefHat, desc: 'The kitchen is cooking.' },
+  ready: { icon: PackageCheck, desc: 'Packed and ready.' },
+  out_for_delivery: { icon: Bike, desc: 'A rider is on the way to you.' },
+  delivered: { icon: CircleCheck, desc: 'Enjoy your meal!' },
+  collected: { icon: CircleCheck, desc: 'Enjoy your meal!' },
+};
+
+export default function Tracker() {
+  const { tenant } = useOutletContext();
+  const { token } = useParams();
+  const navigate = useNavigate();
+  const { confirm, toast } = useFeedback();
+  useDocumentMeta(`Order tracking · ${tenant.name}`, tenant.brandColor);
+  useNoIndex();
+
+  // Live: the query refetches whenever the realtime channel reports a change.
+  const query = useQuery('getOrderByToken', { token });
+  const menu = useQuery('getMenu', { tenantId: tenant.id });
+  const [cancel, { pending: cancelling }] = useMutation('cancelByCustomer');
+  const [sendTransfer, { pending: sending }] = useMutation('markTransferSent');
+  const [verifyPayment, { pending: payingCard }] = useMutation('verifyPayment', { silent: true });
+  const [error, setError] = useState('');
+
+  const nav = [
+    { to: `/r/${tenant.slug}`, icon: LayoutGrid, label: 'Menu', end: true },
+    { icon: Receipt, label: 'My order', active: true, onClick: () => {} },
+  ];
+
+  // The unguessable token is the only key; an order from another restaurant is "not found" here.
+  const order = query.data?.order?.tenantId === tenant.id ? query.data.order : null;
+
+  if (query.loading) {
+    return (
+      <AppShell tenant={tenant} title="Order tracking" nav={nav}>
+        <div className="card" style={{ display: 'grid', gap: 14 }} aria-busy="true"><Skeleton height={22} width="40%" /><Skeleton height={16} width="70%" /><Skeleton height={140} radius={18} /></div>
+      </AppShell>
+    );
+  }
+  if (!order) {
+    const notFound = query.error?.code === 'NOT_FOUND' || query.data;
+    return (
+      <AppShell tenant={tenant} title="Order tracking" nav={nav}>
+        {notFound ? (
+          <div className="card empty">
+            <h2>We could not find that order</h2>
+            <p>The link may be incomplete. Check the message you received, or call {tenant.name} on {tenant.phone}.</p>
+            <Link className="btn btn-primary" to={`/r/${tenant.slug}`}>Back to the menu</Link>
+          </div>
+        ) : <ErrorState error={query.error} onRetry={query.refetch} />}
+      </AppShell>
+    );
+  }
+
+  const flow = statusFlow(order.orderType);
+  const currentIndex = flow.indexOf(order.status);
+  const ended = ['cancelled', 'expired'].includes(order.status);
+  const complete = ['delivered', 'collected'].includes(order.status);
+  const arrival = formatTime(order.createdAt + order.etaMinutes * 60000);
+  const waText = encodeURIComponent(`Hello ${tenant.name}, I'm checking on order ${order.id}.`);
+  const lastNote = order.history.at(-1)?.note;
+  const needsTransfer = order.payment.method === 'transfer' && order.payment.status === 'unpaid' && !ended && !complete;
+
+  const askCancel = async () => {
+    const yes = await confirm({ title: 'Cancel this order?', body: 'The restaurant has not started it yet, so there is no charge.', confirmLabel: 'Cancel order', cancelLabel: 'Keep order', danger: true });
+    if (!yes) return;
+    const result = await cancel({ token });
+    if (result.ok) toast.success('Order cancelled.');
+    else setError(result.error);
+  };
+
+  const sendTransferNote = async () => {
+    const result = await sendTransfer({ token });
+    if (result.ok) toast.success('Thanks. The restaurant will confirm your transfer.');
+  };
+
+  const payCard = async () => {
+    const result = await verifyPayment({ orderToken: token, reference: 'ref_' + Date.now() });
+    if (result.ok) {
+      toast.success('Payment received! Your order is being prepared.');
+      query.refetch();
+    } else {
+      toast.error(result.error || 'Payment failed.');
+    }
+  };
+
+  // Rebuilds the cart from this order using today's menu, then goes to checkout.
+  const orderAgain = () => {
+    const items = menu.data?.items ?? [];
+    const lines = [];
+    for (const l of order.items) {
+      const item = items.find((m) => m.id === l.itemId) ?? items.find((m) => m.name === l.name);
+      if (!item || !item.isAvailable) continue;
+      const modifiers = item.modifierGroups.flatMap((g) => g.options.filter((o) => l.modifiers.includes(o.name)));
+      const unitPrice = item.price + modifiers.reduce((s, o) => s + o.price, 0);
+      lines.push({ sig: `${item.id}|${modifiers.map((m) => m.name).join(',')}|${l.note ?? ''}`, itemId: item.id, name: item.name, unitPrice, qty: l.qty, modifiers, note: l.note ?? '' });
+    }
+    if (lines.length === 0) {
+      toast.error('None of these dishes are available right now.');
+      return;
+    }
+    localStorage.setItem(`rorder.cart.${tenant.id}`, JSON.stringify(lines));
+    if (lines.length < order.items.length) toast.info('Some dishes are no longer available and were left out.');
+    navigate(`/r/${tenant.slug}`);
+  };
+
+  const rail = (
+    <>
+      {order.payTo && (
+        <section className="card" style={{ display: 'grid', gap: 10 }}>
+          <h2 style={{ fontSize: '1.15rem' }}>Pay by bank transfer</h2>
+          {needsTransfer ? (
+            <>
+              <p className="muted" style={{ fontSize: '0.88rem' }}>Send exactly <b>{formatNaira(order.total)}</b> to:</p>
+              <div className="order-lines">
+                <div><b>{order.payTo.bankName}</b></div>
+                <div>{order.payTo.accountName}</div>
+                <div style={{ fontSize: '1.2rem', fontWeight: 800, letterSpacing: '0.06em' }}>{order.payTo.accountNumber}</div>
+                <div className="tiny">Use {order.id} as the narration.</div>
+              </div>
+              {order.payment.note && <p className="banner banner-warn" style={{ margin: 0 }}>{order.payment.note}</p>}
+              <button className="btn btn-primary" disabled={sending} onClick={sendTransferNote}>{sending ? 'Sending…' : 'I have sent the transfer'}</button>
+            </>
+          ) : (
+            <p className="muted" style={{ fontSize: '0.88rem' }}>Thanks. The restaurant will confirm your transfer shortly.</p>
+          )}
+        </section>
+      )}
+
+      {order.payment.method === 'card' && order.payment.status === 'unpaid' && !ended && (
+        <section className="card" style={{ display: 'grid', gap: 10 }}>
+          <h2 style={{ fontSize: '1.15rem' }}>Pay online with Card / USSD</h2>
+          <p className="muted" style={{ fontSize: '0.88rem' }}>Pay <b>{formatNaira(order.total)}</b> securely via Paystack.</p>
+          <button className="btn btn-primary" disabled={payingCard} onClick={payCard}>
+            <CreditCard size={15} style={{ verticalAlign: -2, marginRight: 6 }} />
+            {payingCard ? 'Connecting to Paystack…' : `Pay ${formatNaira(order.total)} now`}
+          </button>
+        </section>
+      )}
+
+      <section className="card print-area" style={{ display: 'grid', gap: 12 }}>
+        <div className="section-head" style={{ marginBottom: 0 }}>
+          <h2 style={{ fontSize: '1.15rem' }}>Order {order.id}</h2>
+          <span className={`chip ${order.payment.status === 'paid' ? 'chip-ok' : 'chip-warn'}`}>
+            {order.payment.status === 'paid' ? 'Paid' : PAYMENT_METHOD_LABELS[order.payment.method]}
+          </span>
+        </div>
+        <p className="print-only">{tenant.name} · {tenant.address} · {tenant.phone}</p>
+        <div className="order-lines">
+          {order.items.map((l, i) => (
+            <div key={i} className="row">
+              <span>{l.qty}× {l.name}{l.modifiers.length > 0 && <small className="tiny"> · {l.modifiers.join(', ')}</small>}</span>
+              <b>{formatNaira(l.unitPrice * l.qty)}</b>
+            </div>
+          ))}
+        </div>
+        <div className="totals">
+          <div><span>Subtotal</span><span>{formatNaira(order.subtotal)}</span></div>
+          <div><span>VAT</span><span>{formatNaira(order.vat)}</span></div>
+          <div><span>Delivery{order.zone ? ` (${order.zone.name})` : ''}</span><span>{order.deliveryFee ? formatNaira(order.deliveryFee) : 'Free'}</span></div>
+          <div className="grand"><span>Total</span><span>{formatNaira(order.total)}</span></div>
+        </div>
+        <p className="print-only tiny">{new Date(order.createdAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })} · {order.customer.name}</p>
+      </section>
+
+      <section className="card" style={{ display: 'grid', gap: 10, fontSize: '0.88rem' }}>
+        <b>{order.orderType === 'delivery' ? 'Delivering to' : 'Pickup from'}</b>
+        <span className="muted">{order.orderType === 'delivery' ? order.address : tenant.address}</span>
+        {order.landmark && <span className="tiny">Landmark: {order.landmark}</span>}
+        {order.note && <span className="tiny">Note: {order.note}</span>}
+        <div className="row-wrap" style={{ marginTop: 6 }}>
+          <a className="btn btn-outline btn-sm" href={`tel:${tenant.phone.replace(/\s/g, '')}`}><Phone size={14} /> Call restaurant</a>
+          {tenant.whatsapp && <a className="btn btn-outline btn-sm" href={`https://wa.me/${tenant.whatsapp}?text=${waText}`} target="_blank" rel="noreferrer"><MessageCircle size={14} /> WhatsApp</a>}
+          <button className="btn btn-light btn-sm" onClick={() => window.print()}><Printer size={14} /> Print receipt</button>
+        </div>
+      </section>
+    </>
+  );
+
+  return (
+    <AppShell tenant={tenant} title="Order tracking" nav={nav} rail={rail}>
+      <section className="card" style={{ display: 'grid', gap: 6 }} aria-live="polite">
+        {ended ? (
+          <>
+            <span className="chip chip-bad" style={{ justifySelf: 'start' }}>{STATUS_LABELS[order.status]}</span>
+            <h2>{order.status === 'expired' ? 'The restaurant did not respond in time' : 'This order was cancelled'}</h2>
+            <p className="muted">{lastNote}. Please call {tenant.name} on {tenant.phone} if you have questions.</p>
+          </>
+        ) : complete ? (
+          <>
+            <span className="chip chip-ok" style={{ justifySelf: 'start' }}>Complete</span>
+            <h2>{order.status === 'collected' ? 'Order collected' : 'Order delivered'}</h2>
+            <p className="muted">Thanks for ordering from {tenant.name}.</p>
+          </>
+        ) : (
+          <>
+            <span className="chip chip-brand" style={{ justifySelf: 'start' }}><span className="live-dot" aria-hidden="true" /> Live</span>
+            <h2>{order.status === 'placed' ? 'Waiting for the restaurant' : STATUS_LABELS[order.status]}</h2>
+            <p className="muted">{order.orderType === 'delivery' ? 'Estimated arrival' : 'Ready for pickup'} around <b>{arrival}</b></p>
+            {order.delivery && order.status === 'out_for_delivery' && (
+              <div className="row-wrap" style={{ marginTop: 8 }}>
+                <span className="chip"><Bike size={13} /> {order.delivery.riderName}</span>
+                <a className="btn btn-outline btn-sm" href={`tel:${order.delivery.riderPhone.replace(/\s/g, '')}`}><Phone size={14} /> Call rider</a>
+              </div>
+            )}
+          </>
+        )}
+        {error && <p className="error-text" role="alert">{error}</p>}
+        <div className="row-wrap" style={{ marginTop: 8 }}>
+          {order.status === 'placed' && (
+            <button className="btn btn-danger btn-sm" disabled={cancelling} onClick={askCancel}><XCircle size={14} /> {cancelling ? 'Cancelling…' : 'Cancel order'}</button>
+          )}
+          {(ended || complete) && (
+            <button className="btn btn-primary btn-sm" onClick={orderAgain}><RotateCcw size={14} /> Order again</button>
+          )}
+        </div>
+      </section>
+
+      {!ended && (
+        <section className="card">
+          <div className="section-head"><h2>Progress</h2></div>
+          <ol className="steps" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+            {flow.map((key, i) => {
+              const { icon: Icon, desc } = STEP_META[key];
+              const state = i < currentIndex ? 'done' : i === currentIndex ? 'done current' : 'todo';
+              const entry = order.history.find((h) => h.kind !== 'event' && h.status === key);
+              return (
+                <li key={key} className={`step ${state}`} aria-current={i === currentIndex ? 'step' : undefined}>
+                  <span className="step-dot">{i < currentIndex ? <Check size={16} /> : <Icon size={16} />}</span>
+                  <div>
+                    <b>{key === 'placed' ? 'Order placed' : STATUS_LABELS[key]}</b>
+                    <span className="tiny">{entry ? `${formatTime(entry.at)} · ${entry.note}` : desc}</span>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
+    </AppShell>
+  );
+}

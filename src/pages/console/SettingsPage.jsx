@@ -1,0 +1,337 @@
+import { useRef, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
+import { ImagePlus, Plus, Trash2 } from 'lucide-react';
+import { useFeedback } from '../../components/feedback';
+import { useMutation } from '../../api/react';
+import { DAYS, DAY_LABELS } from '../../data/tenants';
+import { brandTokens, isHexColor } from '../../utils/color';
+import { todayISO } from '../../utils/hours';
+import { uploadResizedImage } from '../../utils/image';
+
+const TABS = [['profile', 'Profile and brand'], ['hours', 'Opening hours'], ['delivery', 'Delivery and timing'], ['payments', 'Payments and safety']];
+
+export default function SettingsPage() {
+  const { tenant } = useOutletContext();
+  const [tab, setTab] = useState('profile');
+  return (
+    <>
+      <div className="tabs" role="tablist" aria-label="Settings sections" style={{ justifySelf: 'start' }}>
+        {TABS.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>)}
+      </div>
+      {tab === 'profile' && <ProfileTab tenant={tenant} />}
+      {tab === 'hours' && <HoursTab tenant={tenant} />}
+      {tab === 'delivery' && <DeliveryTab tenant={tenant} />}
+      {tab === 'payments' && <PaymentsTab tenant={tenant} />}
+    </>
+  );
+}
+
+// Shared save behaviour: send a patch, show the server's field error next to the field, toast on success.
+function useSave(tenant) {
+  const { toast } = useFeedback();
+  const [update, { pending }] = useMutation('updateTenant', { silent: true });
+  const [errors, setErrors] = useState({});
+  const save = async (patch) => {
+    const result = await update({ tenantId: tenant.id, patch });
+    if (result.ok) {
+      setErrors({});
+      toast.success('Saved.');
+    } else {
+      setErrors({ [result.field ?? 'form']: result.error });
+    }
+    return result.ok;
+  };
+  return { save, pending, errors, setErrors };
+}
+
+const FieldError = ({ errors, name }) => (errors[name] ? <span className="error-text" role="alert">{errors[name]}</span> : null);
+
+function Actions({ pending, errors }) {
+  return (
+    <div style={{ display: 'grid', gap: 10 }}>
+      {errors.form && <p className="error-text" role="alert">{errors.form}</p>}
+      <button className="btn btn-primary" style={{ justifySelf: 'start' }} disabled={pending}>{pending ? 'Saving…' : 'Save changes'}</button>
+    </div>
+  );
+}
+
+// ── Profile and brand ─────────────────────────────────────────────────────────────────
+
+function ProfileTab({ tenant }) {
+  const { save, pending, errors, setErrors } = useSave(tenant);
+  const [d, setD] = useState({
+    name: tenant.name, city: tenant.city, tagline: tenant.tagline, heroHeadline: tenant.heroHeadline,
+    address: tenant.address, phone: tenant.phone, whatsapp: tenant.whatsapp, brandColor: tenant.brandColor,
+    logo: tenant.logo, heroImage: tenant.heroImage,
+    story: tenant.story || '',
+    instagram: tenant.instagram || '',
+    tiktok: tenant.tiktok || '',
+    googleMapsUrl: tenant.googleMapsUrl || '',
+    customDomain: tenant.customDomain || '',
+  });
+  const logoRef = useRef(null);
+  const coverRef = useRef(null);
+  const set = (k) => (e) => setD((x) => ({ ...x, [k]: e.target.value }));
+
+  const pick = (key, maxSide, quality) => async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      setD((x) => ({ ...x, [key]: undefined }));
+      const url = await uploadResizedImage(file, maxSide, quality);
+      setD((x) => ({ ...x, [key]: url }));
+    } catch (err) {
+      setD((x) => ({ ...x, [key]: tenant[key] }));
+      setErrors({ [key]: err.message });
+    }
+  };
+
+  const tokens = brandTokens(d.brandColor);
+
+  return (
+    <form className="card" style={{ display: 'grid', gap: 16, maxWidth: 720 }} onSubmit={(e) => { e.preventDefault(); save(d); }} noValidate>
+      <div className="row-wrap" style={{ flexWrap: 'nowrap', gap: 16, alignItems: 'start' }}>
+        <div style={{ display: 'grid', gap: 6, justifyItems: 'center' }}>
+          <button type="button" className="photo-drop" style={{ width: 110, minHeight: 110, borderRadius: '50%' }} onClick={() => logoRef.current?.click()} aria-label="Choose a logo">
+            {d.logo ? <img src={d.logo} alt="Logo" /> : <span><ImagePlus size={22} /><br />Logo</span>}
+          </button>
+          <input ref={logoRef} type="file" accept="image/*" hidden onChange={pick('logo', 256, 0.85)} />
+          {d.logo && <button type="button" className="link-btn tiny" onClick={() => setD((x) => ({ ...x, logo: '' }))}>Remove</button>}
+          <FieldError errors={errors} name="logo" />
+        </div>
+        <div style={{ display: 'grid', gap: 12, flex: 1, minWidth: 0 }}>
+          <label className="field"><span>Restaurant name</span><input className="input" value={d.name} onChange={set('name')} /><FieldError errors={errors} name="name" /></label>
+          <label className="field"><span>City</span><input className="input" value={d.city} onChange={set('city')} /><FieldError errors={errors} name="city" /></label>
+        </div>
+      </div>
+
+      <label className="field"><span>Short tagline</span><input className="input" value={d.tagline} maxLength={140} onChange={set('tagline')} /><FieldError errors={errors} name="tagline" /></label>
+      <label className="field"><span>Storefront headline</span><input className="input" value={d.heroHeadline} maxLength={90} onChange={set('heroHeadline')} /><FieldError errors={errors} name="heroHeadline" /></label>
+      <label className="field">
+        <span>Our story & About us (shown on storefront landing)</span>
+        <textarea className="input" rows={3} value={d.story} maxLength={1000} placeholder="Tell customers about your story, heritage, or culinary craft." onChange={set('story')} />
+        <FieldError errors={errors} name="story" />
+      </label>
+
+      <div style={{ display: 'grid', gap: 8 }}>
+        <span className="tiny"><b>Cover photo</b> shown at the top of your storefront</span>
+        <button type="button" className="cover-drop" onClick={() => coverRef.current?.click()} aria-label="Choose a cover photo">
+          {d.heroImage ? <img src={d.heroImage} alt="Cover" /> : <span>Add cover photo</span>}
+        </button>
+        <input ref={coverRef} type="file" accept="image/*" hidden onChange={pick('heroImage', 1200, 0.7)} />
+        <FieldError errors={errors} name="heroImage" />
+      </div>
+
+      <div className="field">
+        <span>Brand colour</span>
+        <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
+          <input type="color" aria-label="Pick brand colour" value={isHexColor(d.brandColor) ? d.brandColor : '#f97316'} onChange={set('brandColor')} className="color-input" />
+          <input className="input" style={{ width: 130 }} aria-label="Brand colour code" value={d.brandColor} onChange={set('brandColor')} />
+          <span className="btn btn-sm" style={{ background: tokens.brand, color: tokens.ink, pointerEvents: 'none' }}>Button preview</span>
+        </div>
+        <span className={isHexColor(d.brandColor) ? 'tiny' : 'error-text'}>
+          {isHexColor(d.brandColor) ? `Buttons will use ${tokens.ink === '#ffffff' ? 'white' : 'dark'} text so they stay readable on this colour.` : 'Use a 6-digit code like #f97316.'}
+        </span>
+        <FieldError errors={errors} name="brandColor" />
+      </div>
+
+      <div style={{ display: 'grid', gap: 12, padding: '16px 0', borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)' }}>
+        <span style={{ fontWeight: 600, fontSize: 14 }}>Social Media & Storefront Links</span>
+        <div className="row-wrap">
+          <label className="field" style={{ flex: 1, minWidth: 200 }}>
+            <span>Instagram handle or URL</span>
+            <input className="input" placeholder="@yourbrand or https://..." value={d.instagram} onChange={set('instagram')} />
+            <FieldError errors={errors} name="instagram" />
+          </label>
+          <label className="field" style={{ flex: 1, minWidth: 200 }}>
+            <span>TikTok handle or URL</span>
+            <input className="input" placeholder="@yourbrand or https://..." value={d.tiktok} onChange={set('tiktok')} />
+            <FieldError errors={errors} name="tiktok" />
+          </label>
+        </div>
+        <label className="field">
+          <span>Google Maps Directions URL</span>
+          <input className="input" placeholder="https://maps.google.com/?q=..." value={d.googleMapsUrl} onChange={set('googleMapsUrl')} />
+          <span className="tiny">Allows customers on your storefront landing page to open GPS directions directly.</span>
+          <FieldError errors={errors} name="googleMapsUrl" />
+        </label>
+      </div>
+
+      <div style={{ display: 'grid', gap: 8, paddingBottom: 16, borderBottom: '1px solid var(--border)' }}>
+        <span style={{ fontWeight: 600, fontSize: 14 }}>Custom Domain & Subdomain</span>
+        <label className="field">
+          <span>Custom Domain (e.g. order.mybrand.com)</span>
+          <input className="input" placeholder="order.mybrand.com" value={d.customDomain} onChange={set('customDomain')} />
+          <span className="tiny">Point a CNAME record from your domain DNS to <code>cname.rorder.ng</code> to use your own web address.</span>
+          <FieldError errors={errors} name="customDomain" />
+        </label>
+      </div>
+
+      <label className="field"><span>Address</span><input className="input" value={d.address} onChange={set('address')} /><FieldError errors={errors} name="address" /></label>
+      <div className="row-wrap">
+        <label className="field" style={{ flex: 1 }}><span>Phone</span><input className="input" type="tel" value={d.phone} onChange={set('phone')} /><FieldError errors={errors} name="phone" /></label>
+        <label className="field" style={{ flex: 1 }}><span>WhatsApp (digits, with country code)</span><input className="input" inputMode="numeric" placeholder="2348012345678" value={d.whatsapp} onChange={set('whatsapp')} /><FieldError errors={errors} name="whatsapp" /></label>
+      </div>
+      <Actions pending={pending} errors={errors} />
+    </form>
+  );
+}
+
+// ── Opening hours ─────────────────────────────────────────────────────────────────────
+
+function HoursTab({ tenant }) {
+  const { save, pending, errors } = useSave(tenant);
+  const [hours, setHours] = useState(tenant.hours);
+  const [closedOn, setClosedOn] = useState(tenant.closedOn);
+  const [accepting, setAccepting] = useState(tenant.acceptingOrders);
+  const today = todayISO();
+
+  const setDay = (d, patch) => setHours((h) => ({ ...h, [d]: { ...h[d], ...patch } }));
+  const copyMonday = () => setHours((h) => Object.fromEntries(DAYS.map((d) => [d, { ...h.mon }])));
+
+  return (
+    <form className="card" style={{ display: 'grid', gap: 16, maxWidth: 720 }} onSubmit={(e) => { e.preventDefault(); save({ hours, closedOn, acceptingOrders: accepting }); }} noValidate>
+      <label className="row" style={{ cursor: 'pointer' }}>
+        <span><b>Taking orders</b><br /><span className="tiny">Turn off to pause the storefront straight away (kitchen overwhelmed, out of gas…).</span></span>
+        <input type="checkbox" checked={accepting} onChange={(e) => setAccepting(e.target.checked)} style={{ width: 22, height: 22 }} />
+      </label>
+
+      <div>
+        <div className="row"><b>Weekly schedule (Nigerian time)</b><button type="button" className="link-btn tiny" onClick={copyMonday}>Copy Monday to all days</button></div>
+        <div className="hours-grid" role="group" aria-label="Weekly opening hours">
+          {DAYS.map((d) => (
+            <div key={d} className="hours-row">
+              <label className="row-wrap" style={{ flexWrap: 'nowrap', width: 130 }}>
+                <input type="checkbox" checked={!hours[d].closed} onChange={(e) => setDay(d, { closed: !e.target.checked })} aria-label={`${DAY_LABELS[d]} open`} />
+                <span>{DAY_LABELS[d]}</span>
+              </label>
+              {hours[d].closed ? <span className="tiny">Closed</span> : (
+                <span className="row-wrap" style={{ flexWrap: 'nowrap' }}>
+                  <input className="input" type="time" aria-label={`${DAY_LABELS[d]} opens`} value={hours[d].open} onChange={(e) => setDay(d, { open: e.target.value })} />
+                  <span className="tiny">to</span>
+                  <input className="input" type="time" aria-label={`${DAY_LABELS[d]} closes`} value={hours[d].close} onChange={(e) => setDay(d, { close: e.target.value })} />
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+        <p className="tiny" style={{ marginTop: 8 }}>A closing time earlier than the opening time means you stay open past midnight.</p>
+        <FieldError errors={errors} name="hours" />
+      </div>
+
+      <div className="field">
+        <span>Close for one day</span>
+        <div className="row-wrap">
+          <input className="input" style={{ width: 180 }} type="date" min={today} value={closedOn} onChange={(e) => setClosedOn(e.target.value)} aria-label="Closed on date" />
+          <button type="button" className="btn btn-light btn-sm" onClick={() => setClosedOn(today)}>Closed today</button>
+          {closedOn && <button type="button" className="btn btn-light btn-sm" onClick={() => setClosedOn('')}>Clear</button>}
+        </div>
+        <span className="tiny">Handy for holidays or emergencies. Your normal schedule is untouched.</span>
+      </div>
+      <Actions pending={pending} errors={errors} />
+    </form>
+  );
+}
+
+// ── Delivery and timing ───────────────────────────────────────────────────────────────
+
+function DeliveryTab({ tenant }) {
+  const { save, pending, errors } = useSave(tenant);
+  const [d, setD] = useState({
+    deliveryFee: String(tenant.deliveryFee), minOrder: String(tenant.minOrder), etaDelivery: String(tenant.etaDelivery),
+    etaPickup: String(tenant.etaPickup), acceptWindowMin: String(tenant.acceptWindowMin),
+  });
+  const [zones, setZones] = useState(tenant.zones.map((z) => ({ ...z, fee: String(z.fee) })));
+  const set = (k) => (e) => setD((x) => ({ ...x, [k]: e.target.value }));
+  const num = (v) => (v === '' ? NaN : Number(v));
+
+  const submit = (e) => {
+    e.preventDefault();
+    save({
+      deliveryFee: num(d.deliveryFee), minOrder: num(d.minOrder), etaDelivery: num(d.etaDelivery), etaPickup: num(d.etaPickup), acceptWindowMin: num(d.acceptWindowMin),
+      zones: zones.map((z) => ({ ...z, fee: num(z.fee) })),
+    });
+  };
+
+  return (
+    <form className="card" style={{ display: 'grid', gap: 16, maxWidth: 720 }} onSubmit={submit} noValidate>
+      <div>
+        <div className="row"><b>Delivery areas</b>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => setZones((z) => [...z, { id: '', name: '', fee: '0' }])}><Plus size={14} /> Add area</button></div>
+        <p className="tiny" style={{ margin: '4px 0 10px' }}>Customers choose their area at checkout and pay that area’s fee. Leave empty to charge one flat fee everywhere.</p>
+        {zones.map((z, i) => (
+          <div key={i} className="row-wrap" style={{ flexWrap: 'nowrap', marginBottom: 8 }}>
+            <input className="input" aria-label="Area name" placeholder="e.g. GRA" value={z.name} onChange={(e) => setZones((all) => all.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+            <input className="input" style={{ width: 120 }} type="number" min="0" aria-label="Area fee" placeholder="₦ fee" value={z.fee} onChange={(e) => setZones((all) => all.map((x, j) => (j === i ? { ...x, fee: e.target.value } : x)))} />
+            <button type="button" className="icon-btn" aria-label={`Remove ${z.name || 'area'}`} onClick={() => setZones((all) => all.filter((_, j) => j !== i))}><Trash2 size={15} /></button>
+          </div>
+        ))}
+        <FieldError errors={errors} name="zones" />
+      </div>
+
+      <div className="row-wrap">
+        <label className="field" style={{ flex: 1 }}><span>Flat delivery fee (₦){zones.length > 0 ? ' · used only if no areas' : ''}</span>
+          <input className="input" type="number" min="0" inputMode="numeric" value={d.deliveryFee} onChange={set('deliveryFee')} disabled={zones.length > 0} /><FieldError errors={errors} name="deliveryFee" /></label>
+        <label className="field" style={{ flex: 1 }}><span>Minimum order (₦)</span>
+          <input className="input" type="number" min="0" inputMode="numeric" value={d.minOrder} onChange={set('minOrder')} /><FieldError errors={errors} name="minOrder" /></label>
+      </div>
+      <div className="row-wrap">
+        <label className="field" style={{ flex: 1 }}><span>Delivery time (minutes)</span>
+          <input className="input" type="number" min="5" inputMode="numeric" value={d.etaDelivery} onChange={set('etaDelivery')} /><FieldError errors={errors} name="etaDelivery" /></label>
+        <label className="field" style={{ flex: 1 }}><span>Pickup time (minutes)</span>
+          <input className="input" type="number" min="5" inputMode="numeric" value={d.etaPickup} onChange={set('etaPickup')} /><FieldError errors={errors} name="etaPickup" /></label>
+      </div>
+      <label className="field"><span>Accept new orders within (minutes)</span>
+        <input className="input" type="number" min="2" max="60" inputMode="numeric" value={d.acceptWindowMin} onChange={set('acceptWindowMin')} style={{ maxWidth: 200 }} /><FieldError errors={errors} name="acceptWindowMin" /></label>
+      <p className="tiny">If nobody accepts an order in this time it expires automatically, so the customer is not left waiting.</p>
+      <Actions pending={pending} errors={errors} />
+    </form>
+  );
+}
+
+// ── Payments and safety ───────────────────────────────────────────────────────────────
+
+function PaymentsTab({ tenant }) {
+  const { save, pending, errors } = useSave(tenant);
+  const [d, setD] = useState({
+    bankName: tenant.bank.bankName, accountName: tenant.bank.accountName, accountNumber: tenant.bank.accountNumber,
+    vatPct: String(+(tenant.vatRate * 100).toFixed(2)), codCap: String(tenant.codCap), blocked: tenant.blockedPhones.join('\n'),
+  });
+  const set = (k) => (e) => setD((x) => ({ ...x, [k]: e.target.value }));
+
+  const submit = (e) => {
+    e.preventDefault();
+    save({
+      bank: { bankName: d.bankName, accountName: d.accountName, accountNumber: d.accountNumber },
+      vatRate: d.vatPct === '' ? NaN : Number(d.vatPct) / 100,
+      codCap: d.codCap === '' ? NaN : Number(d.codCap),
+      blockedPhones: d.blocked.split('\n').map((l) => l.trim()).filter(Boolean),
+    });
+  };
+
+  return (
+    <form className="card" style={{ display: 'grid', gap: 16, maxWidth: 720 }} onSubmit={submit} noValidate>
+      <div style={{ display: 'grid', gap: 12 }}>
+        <b>Bank transfer details</b>
+        <p className="tiny">Customers who choose bank transfer see these after ordering. Leave all three empty to turn bank transfer off.</p>
+        <label className="field"><span>Bank</span><input className="input" value={d.bankName} onChange={set('bankName')} /></label>
+        <label className="field"><span>Account name</span><input className="input" value={d.accountName} onChange={set('accountName')} /></label>
+        <label className="field"><span>Account number</span><input className="input" inputMode="numeric" maxLength={10} value={d.accountNumber} onChange={set('accountNumber')} style={{ maxWidth: 220 }} /></label>
+        <FieldError errors={errors} name="bank" />
+      </div>
+      <label className="field"><span>VAT (%)</span><input className="input" type="number" step="0.1" min="0" max="20" value={d.vatPct} onChange={set('vatPct')} style={{ maxWidth: 160 }} /><FieldError errors={errors} name="vatRate" /></label>
+
+      <div style={{ display: 'grid', gap: 12, borderTop: '1px solid var(--line)', paddingTop: 16 }}>
+        <b>Protect yourself from fake orders</b>
+        <label className="field"><span>Largest cash order allowed (₦, 0 for no limit)</span>
+          <input className="input" type="number" min="0" inputMode="numeric" value={d.codCap} onChange={set('codCap')} style={{ maxWidth: 220 }} /><FieldError errors={errors} name="codCap" /></label>
+        <p className="tiny">Bigger orders must be paid by bank transfer. Every customer's first cash order also needs a phone verification code.</p>
+        <label className="field"><span>Blocked phone numbers (one per line)</span>
+          <textarea className="textarea" rows={3} value={d.blocked} onChange={set('blocked')} /><FieldError errors={errors} name="blockedPhones" /></label>
+        <p className="tiny">Orders from these numbers are refused. The customer is told to call you, not that they are blocked.</p>
+      </div>
+      <Actions pending={pending} errors={errors} />
+    </form>
+  );
+}

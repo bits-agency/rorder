@@ -1,0 +1,140 @@
+import { useRef, useState } from 'react';
+import { ImagePlus, Plus, Trash2, X } from 'lucide-react';
+import Modal from './Modal';
+import { useFeedback } from './feedback';
+import { uploadResizedImage } from '../utils/image';
+
+const blank = (categoryId) => ({ name: '', description: '', categoryId, price: '', prepTime: '15 min', image: '', isFeatured: false, modifierGroups: [] });
+
+// Create or edit a menu item, including option groups. `onSave` returns a server result; field
+// errors from the server are shown next to the field that caused them.
+export default function ItemEditor({ item, categories, onSave, onDelete, onClose }) {
+  const { confirm } = useFeedback();
+  const [draft, setDraft] = useState(() =>
+    item
+      ? { ...item, price: String(item.price), modifierGroups: item.modifierGroups.map((g) => ({ ...g, options: g.options.map((o) => ({ ...o, price: String(o.price) })) })) }
+      : blank(categories[0]?.id ?? ''),
+  );
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const fileRef = useRef(null);
+
+  const set = (k) => (e) => setDraft((d) => ({ ...d, [k]: e.target.value }));
+
+  const pickPhoto = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBusy(true);
+    try {
+      const image = await uploadResizedImage(file);
+      setDraft((d) => ({ ...d, image }));
+      setErrors((x) => ({ ...x, image: undefined }));
+    } catch (err) {
+      setErrors((x) => ({ ...x, image: err.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updateGroup = (gi, patch) => setDraft((d) => ({ ...d, modifierGroups: d.modifierGroups.map((g, i) => (i === gi ? { ...g, ...patch } : g)) }));
+  const updateOption = (gi, oi, patch) => updateGroup(gi, { options: draft.modifierGroups[gi].options.map((o, i) => (i === oi ? { ...o, ...patch } : o)) });
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    const result = await onSave({
+      ...draft,
+      price: draft.price === '' ? NaN : Number(draft.price),
+      modifierGroups: draft.modifierGroups.map((g) => ({ ...g, options: g.options.map((o) => ({ ...o, price: o.price === '' ? NaN : Number(o.price) })) })),
+    });
+    setSaving(false);
+    if (!result.ok) setErrors({ [result.field ?? 'form']: result.error });
+  };
+
+  const remove = async () => {
+    const yes = await confirm({ title: `Delete “${item.name}”?`, body: 'It disappears from the menu. Past orders keep their own copy and are not affected.', confirmLabel: 'Delete item', danger: true });
+    if (yes) onDelete(item);
+  };
+
+  const fieldError = (k) => errors[k] && <span className="error-text" role="alert">{errors[k]}</span>;
+
+  return (
+    <Modal label={item ? `Edit ${item.name}` : 'Add menu item'} onClose={onClose} width={680}>
+      <form onSubmit={submit} noValidate>
+        <button type="button" className="icon-btn close-btn" onClick={onClose} aria-label="Close" style={{ zIndex: 2 }}><X size={18} /></button>
+        <div className="sheet-body">
+          <h2>{item ? 'Edit item' : 'Add menu item'}</h2>
+
+          <div className="row-wrap" style={{ alignItems: 'stretch', flexWrap: 'nowrap', gap: 16 }}>
+            <div>
+              <button type="button" className="photo-drop" onClick={() => fileRef.current?.click()} aria-label="Choose a photo">
+                {draft.image ? <img src={draft.image} alt="" /> : <span><ImagePlus size={26} /><br />{busy ? 'Processing…' : 'Add photo'}</span>}
+              </button>
+              {fieldError('image')}
+            </div>
+            <input ref={fileRef} type="file" accept="image/*" hidden onChange={pickPhoto} data-testid="photo-input" />
+            <div style={{ display: 'grid', gap: 12, flex: 1, minWidth: 0 }}>
+              <label className="field"><span>Name</span><input className="input" value={draft.name} onChange={set('name')} maxLength={80} aria-invalid={!!errors.name} data-autofocus />{fieldError('name')}</label>
+              <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
+                <label className="field" style={{ flex: 1 }}><span>Price (₦)</span>
+                  <input className="input" type="number" min="1" step="1" inputMode="numeric" value={draft.price} onChange={set('price')} aria-invalid={!!errors.price} />{fieldError('price')}</label>
+                <label className="field" style={{ flex: 1 }}><span>Prep time</span>
+                  <input className="input" value={draft.prepTime} onChange={set('prepTime')} placeholder="15 min" /></label>
+              </div>
+            </div>
+          </div>
+
+          <label className="field"><span>Category</span>
+            <select className="select" value={draft.categoryId} onChange={set('categoryId')} aria-invalid={!!errors.categoryId}>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>{fieldError('categoryId')}</label>
+          <label className="field"><span>Description ({draft.description.length}/300)</span>
+            <textarea className="textarea" maxLength={300} value={draft.description} onChange={set('description')} />{fieldError('description')}</label>
+          <label className="row" style={{ cursor: 'pointer' }}>
+            <span><b>Show under “Popular right now”</b><br /><span className="tiny">Featured dishes appear at the top of your storefront.</span></span>
+            <input type="checkbox" checked={draft.isFeatured} onChange={(e) => setDraft((d) => ({ ...d, isFeatured: e.target.checked }))} style={{ width: 22, height: 22 }} />
+          </label>
+
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div className="row">
+              <div><b>Choices and extras</b><div className="tiny">For example: spice level (required) or add a side (optional).</div></div>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setDraft((d) => ({ ...d, modifierGroups: [...d.modifierGroups, { id: '', name: '', required: false, options: [{ name: '', price: '0' }] }] }))}>
+                <Plus size={14} /> Add group
+              </button>
+            </div>
+            {draft.modifierGroups.map((g, gi) => (
+              <div key={gi} className="card card-cream" style={{ boxShadow: 'none', padding: 14, display: 'grid', gap: 10 }}>
+                <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
+                  <input className="input" aria-label="Group name" placeholder="Group name, e.g. Pick a protein" value={g.name} onChange={(e) => updateGroup(gi, { name: e.target.value })} />
+                  <label className="row-wrap" style={{ flexWrap: 'nowrap', whiteSpace: 'nowrap', fontSize: '0.8rem' }}>
+                    <input type="checkbox" checked={g.required} onChange={(e) => updateGroup(gi, { required: e.target.checked })} /> Required
+                  </label>
+                  <button type="button" className="icon-btn" aria-label="Remove group" onClick={() => setDraft((d) => ({ ...d, modifierGroups: d.modifierGroups.filter((_, i) => i !== gi) }))}><Trash2 size={16} /></button>
+                </div>
+                {g.options.map((o, oi) => (
+                  <div key={oi} className="row-wrap" style={{ flexWrap: 'nowrap' }}>
+                    <input className="input" aria-label="Choice name" placeholder="Choice" value={o.name} onChange={(e) => updateOption(gi, oi, { name: e.target.value })} />
+                    <input className="input" style={{ width: 110 }} type="number" min="0" step="1" aria-label="Extra price" placeholder="+₦" value={o.price} onChange={(e) => updateOption(gi, oi, { price: e.target.value })} />
+                    <button type="button" className="icon-btn" aria-label="Remove choice" onClick={() => updateGroup(gi, { options: g.options.filter((_, i) => i !== oi) })}><X size={16} /></button>
+                  </div>
+                ))}
+                <button type="button" className="btn btn-light btn-sm" style={{ justifySelf: 'start' }} onClick={() => updateGroup(gi, { options: [...g.options, { name: '', price: '0' }] })}><Plus size={14} /> Add choice</button>
+              </div>
+            ))}
+            {fieldError('modifierGroups')}
+          </div>
+
+          {errors.form && <p className="error-text" role="alert">{errors.form}</p>}
+        </div>
+        <div className="sheet-foot">
+          {item && <button type="button" className="btn btn-danger" onClick={remove}><Trash2 size={15} /> Delete</button>}
+          <span style={{ flex: 1 }} />
+          <button type="button" className="btn btn-light" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" disabled={busy || saving}>{saving ? 'Saving…' : item ? 'Save changes' : 'Add item'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
