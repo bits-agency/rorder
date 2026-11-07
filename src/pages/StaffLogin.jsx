@@ -41,8 +41,8 @@ export default function StaffLogin() {
             <img src="/rorder-logo.png" alt="rorder" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover' }} />
             <span className="avatar"><Lock size={18} /></span>
           </div>
-          <h1>Restaurant sign in</h1>
-          <p className="muted" style={{ marginTop: 6 }}>Manage orders, menu and riders for your restaurant.</p>
+          <h1>Staff sign in</h1>
+          <p className="muted" style={{ marginTop: 6 }}>Sign in to manage your restaurant orders, kitchen screen, and menu.</p>
         </div>
         <label className="field">
           <span>Email</span>
@@ -73,6 +73,9 @@ export default function StaffLogin() {
             </div>
           </div>
         )}
+        <p className="tiny" style={{ textAlign: 'center', marginTop: 10 }}>
+          <Link to="/admin" className="muted" style={{ textDecoration: 'underline' }}>Platform Administrator Portal</Link>
+        </p>
       </form>
     </div>
   );

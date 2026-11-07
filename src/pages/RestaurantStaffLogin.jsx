@@ -1,0 +1,180 @@
+import { useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
+import { ArrowLeft, ChefHat, Lock, Store } from 'lucide-react';
+import { useMutation, useSession } from '../api/react';
+import { DEMO_MODE } from '../config';
+import { DEMO_STAFF } from '../data/tenants';
+import { themeStyle } from '../utils/color';
+import { useDocumentMeta, useNoIndex } from '../utils/hooks';
+
+export default function RestaurantStaffLogin() {
+  const { tenant } = useOutletContext();
+  const session = useSession();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [login, { pending }] = useMutation('login', { silent: true });
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+
+  useDocumentMeta(`${tenant.name} Staff Portal · rorder`, tenant.brandColor, tenant.logo);
+  useNoIndex();
+
+  // If already logged in for this restaurant, route directly to orders or KDS
+  if (session && (session.tenantId === tenant.id || session.role === 'platform_admin')) {
+    const target = location.state?.from || (session.role === 'kitchen' ? `/staff/${tenant.slug}/kds` : `/staff/${tenant.slug}/orders`);
+    return <Navigate to={target} replace />;
+  }
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError('');
+
+    const result = await login({ email: email.trim(), password });
+    if (result.ok) {
+      const s = result.session;
+      if (s.role !== 'platform_admin' && s.tenantId !== tenant.id) {
+        setError(`This account does not belong to ${tenant.name}. Please sign in to your assigned restaurant portal.`);
+        return;
+      }
+      const destination = location.state?.from || (s.role === 'kitchen' ? `/staff/${tenant.slug}/kds` : `/staff/${tenant.slug}/orders`);
+      navigate(destination, { replace: true });
+    } else {
+      setError(result.error || 'Incorrect email or password.');
+    }
+  };
+
+  const restaurantStaff = DEMO_STAFF.filter((s) => s.tenantId === tenant.id);
+
+  return (
+    <div
+      className="center-page"
+      style={{
+        ...themeStyle(tenant.brandColor),
+        minHeight: '100vh',
+        padding: '16px',
+        background: '#f8fafc',
+      }}
+    >
+      <form
+        className="auth-card"
+        onSubmit={submit}
+        style={{
+          maxWidth: 440,
+          borderRadius: 20,
+          boxShadow: '0 10px 25px -5px rgba(0,0,0,0.06), 0 8px 10px -6px rgba(0,0,0,0.04)',
+        }}
+      >
+        <Link
+          to={`/r/${tenant.slug}`}
+          className="muted tiny"
+          style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}
+        >
+          <ArrowLeft size={14} /> Back to {tenant.name} menu
+        </Link>
+
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+            {tenant.logo ? (
+              <img
+                src={tenant.logo}
+                alt={tenant.name}
+                style={{ width: 48, height: 48, borderRadius: 12, objectFit: 'cover', border: '1px solid var(--line)' }}
+              />
+            ) : (
+              <span className="avatar" style={{ background: 'var(--brand-soft)', color: 'var(--brand-strong)' }}>
+                <Store size={22} />
+              </span>
+            )}
+            <div>
+              <span className="chip chip-brand" style={{ fontSize: '0.75rem', padding: '2px 8px' }}>
+                Staff Portal
+              </span>
+              <h1 style={{ fontSize: '1.35rem', margin: '4px 0 0 0' }}>{tenant.name}</h1>
+            </div>
+          </div>
+          <p className="muted" style={{ fontSize: '0.86rem', marginTop: 4 }}>
+            Sign in to access your kitchen screen, live orders, and rider dispatch.
+          </p>
+        </div>
+
+        <label className="field">
+          <span>Staff Email</span>
+          <input
+            className="input"
+            type="email"
+            autoComplete="username"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder={`staff@${tenant.slug}.ng`}
+            required
+          />
+        </label>
+
+        <label className="field">
+          <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>Password</span>
+            <Link to="/staff/forgot-password" style={{ color: 'var(--brand-strong)', fontSize: '0.76rem' }}>
+              Forgot password?
+            </Link>
+          </span>
+          <input
+            className="input"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="••••••••"
+            required
+          />
+        </label>
+
+        {error && (
+          <p className="error-text" role="alert">
+            {error}
+          </p>
+        )}
+
+        <button
+          className="btn btn-primary btn-block"
+          style={{ padding: '12px', fontSize: '0.95rem', fontWeight: 700 }}
+          disabled={pending}
+        >
+          {pending ? 'Signing in…' : `Sign in to ${tenant.name}`}
+        </button>
+
+        {DEMO_MODE && restaurantStaff.length > 0 && (
+          <div className="card card-cream" style={{ padding: 12, boxShadow: 'none', borderRadius: 12 }}>
+            <p className="tiny" style={{ marginBottom: 6 }}>
+              <b>Demo staff accounts</b> (click to test roles):
+            </p>
+            <div style={{ display: 'grid', gap: 6 }}>
+              {restaurantStaff.map((u) => (
+                <button
+                  key={u.id}
+                  type="button"
+                  className="btn btn-light btn-sm"
+                  style={{ justifyContent: 'space-between', padding: '6px 10px', fontSize: '0.8rem' }}
+                  onClick={() => {
+                    setEmail(u.email);
+                    setPassword(u.password);
+                    setError('');
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {u.role === 'kitchen' ? <ChefHat size={14} /> : <Lock size={14} />}
+                    <b>{u.name}</b>
+                  </span>
+                  <span className="tiny chip" style={{ textTransform: 'capitalize' }}>
+                    {u.role}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </form>
+    </div>
+  );
+}

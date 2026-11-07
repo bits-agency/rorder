@@ -402,7 +402,7 @@ export default function Storefront() {
             })}
           </dl>
         </div>
-        <p className="tiny"><Link to="/privacy">Privacy notice</Link> · <Link to="/terms">Terms</Link> · Ordering by rorder</p>
+        <p className="tiny"><Link to="/privacy">Privacy notice</Link> · <Link to="/terms">Terms</Link> · <Link to={`/r/${tenant.slug}/staff`}>Staff sign in</Link> · Powered by rorder</p>
       </section>
 
       {cartCount > 0 && (

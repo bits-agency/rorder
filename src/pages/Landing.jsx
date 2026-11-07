@@ -77,7 +77,7 @@ export default function Landing() {
             <a href="#faq">FAQ</a>
           </nav>
           <div className="mk-nav-cta">
-            <Link to="/staff/login" className="btn btn-outline btn-sm">Restaurant login</Link>
+            <a href="#how" className="btn btn-outline btn-sm">How it works</a>
             <Link to="/signup" className="btn btn-primary btn-sm">Start free pilot</Link>
           </div>
         </div>
@@ -313,8 +313,8 @@ export default function Landing() {
           <span className="mk-logo" style={{ fontSize: '1.05rem', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <img src="/rorder-logo.png" alt="rorder" style={{ height: 26, width: 'auto', borderRadius: 6, objectFit: 'contain' }} />
           </span>
-          <span>© {YEAR} rorder</span>
-          <Link to="/staff/login">Restaurant login</Link>
+          <span>© {YEAR} rorder by BAMIETECH</span>
+          <Link to="/admin">Platform Admin</Link>
           <Link to="/privacy">Privacy</Link>
           <Link to="/terms">Terms</Link>
           {DEMO_MODE && <Link to="/restaurants">Demo restaurants</Link>}

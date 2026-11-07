@@ -10,6 +10,8 @@ import NotFound from './pages/NotFound';
 // Each screen is its own chunk: a customer never downloads the console, and the marketing
 // page never downloads the menu editor. Matters on mobile data.
 const Landing = lazy(() => import('./pages/Landing'));
+const AdminLogin = lazy(() => import('./pages/AdminLogin'));
+const RestaurantStaffLogin = lazy(() => import('./pages/RestaurantStaffLogin'));
 const Signup = lazy(() => import('./pages/Signup'));
 const Legal = lazy(() => import('./pages/Legal'));
 const Marketplace = lazy(() => import('./pages/Marketplace'));
@@ -54,11 +56,11 @@ function StaffGuard() {
   const authorized = !!session && !!pub.data && (session.role === 'platform_admin' || session.tenantId === pub.data.tenant.id);
   const admin = useQuery('getTenantAdmin', { tenantId: pub.data?.tenant.id }, { enabled: authorized });
 
-  if (!session) return <Navigate to="/staff/login" replace state={{ from: location.pathname }} />;
+  if (!session) return <Navigate to={`/r/${slug}/staff`} replace state={{ from: location.pathname }} />;
   if (pub.loading) return <PageLoader label="Opening console" />;
   if (pub.error?.code === 'NOT_FOUND') return <NotFound what="restaurant" />;
   if (!pub.data) return <ErrorState error={pub.error} onRetry={pub.refetch} />;
-  if (!authorized) return <Navigate to={session.tenantSlug ? `/staff/${session.tenantSlug}/orders` : '/staff/login'} replace />;
+  if (!authorized) return <Navigate to={session.tenantSlug ? `/staff/${session.tenantSlug}/orders` : `/r/${slug}/staff`} replace />;
   if (admin.loading) return <PageLoader label="Opening console" />;
   if (!admin.data) return <ErrorState error={admin.error} onRetry={admin.refetch} />;
   return <Outlet context={{ tenant: admin.data.tenant }} />;
@@ -66,7 +68,7 @@ function StaffGuard() {
 
 function PlatformGuard() {
   const session = useSession();
-  if (session?.role !== 'platform_admin') return <Navigate to="/staff/login" replace />;
+  if (session?.role !== 'platform_admin') return <Navigate to="/admin" replace />;
   return <Outlet />;
 }
 
@@ -83,10 +85,12 @@ export default function App() {
               <Route index element={<Storefront />} />
               <Route path="track" element={<OrderLookup />} />
               <Route path="order/:token" element={<Tracker />} />
+              <Route path="staff" element={<RestaurantStaffLogin />} />
             </Route>
           ) : (
             <Route path="/" element={<Landing />} />
           )}
+          <Route path="/admin" element={<AdminLogin />} />
           <Route path="/signup" element={<Signup />} />
           <Route path="/privacy" element={<Legal kind="privacy" />} />
           <Route path="/terms" element={<Legal kind="terms" />} />
@@ -95,6 +99,7 @@ export default function App() {
             <Route index element={<Storefront />} />
             <Route path="track" element={<OrderLookup />} />
             <Route path="order/:token" element={<Tracker />} />
+            <Route path="staff" element={<RestaurantStaffLogin />} />
           </Route>
           <Route path="/staff/login" element={<StaffLogin />} />
           <Route path="/staff/forgot-password" element={<ForgotPassword />} />
