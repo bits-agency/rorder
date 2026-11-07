@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BellOff, BellRing, Bike, Check, CircleCheck, Clock, MessageCircle, Palette, PauseCircle,
-  Pencil, Timer, UserRoundCheck, UtensilsCrossed, Wallet,
+  Pencil, Timer, UserRoundCheck, Wallet,
 } from 'lucide-react';
 import { useMutation } from '../api/react';
 import { DEMO_MODE } from '../config';
@@ -65,7 +65,9 @@ export default function Landing() {
       <a href="#main" className="skip-link">Skip to content</a>
       <header className="mk-nav">
         <div className="mk-wrap mk-nav-inner">
-          <Link to="/" className="mk-logo" aria-label="rorder home"><UtensilsCrossed size={24} /> rorder</Link>
+          <Link to="/" className="mk-logo" aria-label="rorder home" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+            <img src="/rorder-logo.png" alt="rorder" style={{ height: 38, width: 'auto', borderRadius: 8, objectFit: 'contain' }} />
+          </Link>
           <nav className="mk-links" aria-label="Sections">
             <a href="#how">How it works</a>
             <a href="#features">Features</a>
@@ -307,7 +309,9 @@ export default function Landing() {
 
       <footer className="mk-footer">
         <div className="mk-wrap">
-          <span className="mk-logo" style={{ fontSize: '1.05rem' }}><UtensilsCrossed size={18} /> rorder</span>
+          <span className="mk-logo" style={{ fontSize: '1.05rem', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <img src="/rorder-logo.png" alt="rorder" style={{ height: 26, width: 'auto', borderRadius: 6, objectFit: 'contain' }} />
+          </span>
           <span>© {YEAR} rorder</span>
           <Link to="/staff/login">Restaurant login</Link>
           <Link to="/privacy">Privacy</Link>

@@ -10,24 +10,27 @@ import { useDocumentMeta, useNoIndex } from '../utils/hooks';
 // delivery and stops working when the order closes. The rider sees only what they need.
 export default function RiderPage() {
   const { token } = useParams();
-  useDocumentMeta('Delivery');
+  useDocumentMeta('Rider Delivery Portal');
   useNoIndex();
   const query = useQuery('getRiderJob', { token });
   const [act, { pending }] = useMutation('riderAction');
 
   if (query.error?.code === 'NOT_FOUND') {
     return (
-      <div className="center-page">
-        <div className="auth-card" style={{ textAlign: 'center' }}>
-          <h1>Link not valid</h1>
-          <p className="muted">Ask the restaurant to send the delivery link again.</p>
+      <div className="center-page" style={{ padding: 12 }}>
+        <div className="auth-card" style={{ textAlign: 'center', padding: '24px 18px', maxWidth: 420 }}>
+          <img src="/rorder-logo.png" alt="rorder" style={{ width: 44, height: 44, margin: '0 auto 12px auto' }} />
+          <h2 style={{ fontSize: '1.25rem' }}>Delivery Link Expired</h2>
+          <p className="muted" style={{ fontSize: '0.88rem', marginTop: 6 }}>
+            This delivery assignment is no longer active or has already been completed. Ask the kitchen or manager to send a new link if needed.
+          </p>
         </div>
       </div>
     );
   }
 
   return (
-    <Gate query={query} label="Loading delivery">
+    <Gate query={query} label="Loading delivery details">
       {query.data && <Job job={query.data.job} act={act} pending={pending} token={token} />}
     </Gate>
   );
@@ -39,59 +42,166 @@ function Job({ job, act, pending, token }) {
   const owesCash = job.collectCash > 0;
 
   return (
-    <div className="center-page" style={{ ...themeStyle(job.restaurant.brandColor), alignItems: 'start' }}>
-      <div className="auth-card" style={{ width: 'min(480px, 100%)' }}>
+    <div
+      className="center-page"
+      style={{
+        ...themeStyle(job.restaurant.brandColor),
+        alignItems: 'start',
+        padding: '10px',
+        minHeight: '100vh',
+        background: '#f8fafc',
+      }}
+    >
+      <div
+        className="auth-card"
+        style={{
+          width: 'min(440px, 100%)',
+          margin: '0 auto',
+          padding: '16px 14px',
+          borderRadius: '16px',
+          boxShadow: '0 4px 16px rgba(0,0,0,0.06)',
+          display: 'grid',
+          gap: 12,
+        }}
+      >
+        {/* Header with Branding and Status */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--line)', paddingBottom: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <img src="/rorder-logo.png" alt="rorder" style={{ width: 28, height: 28, borderRadius: 6, objectFit: 'cover' }} />
+            <span style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--ink)' }}>{job.restaurant.name}</span>
+          </div>
+          <span className="chip chip-brand" style={{ fontSize: '0.75rem', padding: '2px 8px' }}>
+            #{job.orderId}
+          </span>
+        </div>
+
         <div>
-          <span className="chip chip-brand">{job.restaurant.name}</span>
-          <h1 style={{ marginTop: 10 }}>Delivery {job.orderId}</h1>
-          <p className="muted" style={{ marginTop: 4 }}>Hello {job.riderName} · {job.itemCount} item{job.itemCount === 1 ? '' : 's'}</p>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <h1 style={{ fontSize: '1.2rem', margin: 0 }}>Rider Task</h1>
+            <span className="tiny muted">{job.itemCount} item{job.itemCount === 1 ? '' : 's'}</span>
+          </div>
+          <p className="muted" style={{ marginTop: 2, fontSize: '0.82rem' }}>
+            Rider: <b>{job.riderName}</b>
+          </p>
         </div>
 
         {!open && (
-          <div className={`banner ${job.status === 'delivered' ? 'banner-ok' : 'banner-bad'}`} role="status">
-            {job.status === 'delivered' ? 'This delivery is complete. Thank you!' : `This order is ${job.status.replace(/_/g, ' ')}. No action needed.`}
+          <div className={`banner ${job.status === 'delivered' ? 'banner-ok' : 'banner-bad'}`} role="status" style={{ fontSize: '0.85rem', padding: '10px 12px' }}>
+            {job.status === 'delivered' ? '✓ Delivery completed successfully. Great job!' : `Order is ${job.status.replace(/_/g, ' ')}.`}
           </div>
         )}
 
-        <div className="card card-cream" style={{ boxShadow: 'none', display: 'grid', gap: 8 }}>
-          <b><MapPin size={15} style={{ verticalAlign: -2 }} /> Deliver to</b>
-          <span>{job.address}</span>
-          {job.landmark && <span className="tiny">Landmark: {job.landmark}</span>}
-          {job.note && <span className="tiny">Note: {job.note}</span>}
-          <a
-            className="btn btn-outline btn-sm"
-            target="_blank"
-            rel="noopener noreferrer"
-            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([job.address, job.landmark, job.restaurant.city].filter(Boolean).join(', '))}`}
-            style={{ justifySelf: 'start', marginTop: 4 }}
-          >
-            <Navigation size={14} /> Open in Google Maps
-          </a>
-        </div>
-
-        <div className="card card-cream" style={{ boxShadow: 'none', display: 'grid', gap: 8 }}>
-          <b>{job.customerName}</b>
-          <a className="btn btn-outline" href={`tel:${job.customerPhone.replace(/\s/g, '')}`}><Phone size={16} /> Call customer</a>
-        </div>
-
+        {/* Cash Notice */}
         {owesCash ? (
-          <div className="banner banner-warn" style={{ margin: 0, fontSize: '1.05rem' }}>Collect cash: <b>{formatNaira(job.collectCash)}</b></div>
+          <div
+            className="banner banner-warn"
+            style={{
+              margin: 0,
+              padding: '10px 12px',
+              fontSize: '0.95rem',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}
+          >
+            <span>💵 Collect Cash:</span>
+            <b>{formatNaira(job.collectCash)}</b>
+          </div>
         ) : (
-          <div className="banner banner-ok" style={{ margin: 0 }}>Already paid. Do not collect money.</div>
+          <div className="banner banner-ok" style={{ margin: 0, padding: '8px 12px', fontSize: '0.82rem' }}>
+            ✓ Paid Online. Do NOT collect money from customer.
+          </div>
         )}
 
-        {job.flag === 'unreachable' && open && <p className="tiny">You told the restaurant the customer could not be reached.</p>}
+        {/* Customer & Call */}
+        <div className="card card-cream" style={{ boxShadow: 'none', padding: '12px', display: 'grid', gap: 6, background: '#f1f5f9', borderRadius: '12px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <span className="tiny muted" style={{ display: 'block', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600 }}>Customer</span>
+              <b style={{ fontSize: '1rem', color: 'var(--ink)' }}>{job.customerName}</b>
+            </div>
+            <a
+              className="btn btn-primary btn-sm"
+              href={`tel:${job.customerPhone.replace(/\s/g, '')}`}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 12px', fontSize: '0.82rem' }}
+            >
+              <Phone size={14} /> Call
+            </a>
+          </div>
+          <span className="tiny muted">{job.customerPhone}</span>
+        </div>
 
+        {/* Destination & Navigation */}
+        <div className="card card-cream" style={{ boxShadow: 'none', padding: '12px', display: 'grid', gap: 6, background: '#f1f5f9', borderRadius: '12px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="tiny muted" style={{ display: 'block', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600 }}>
+              <MapPin size={13} style={{ verticalAlign: -1, marginRight: 2 }} /> Drop-off Address
+            </span>
+            <a
+              className="btn btn-outline btn-sm"
+              target="_blank"
+              rel="noopener noreferrer"
+              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([job.address, job.landmark, job.restaurant.city].filter(Boolean).join(', '))}`}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '6px 10px', fontSize: '0.78rem' }}
+            >
+              <Navigation size={13} /> Maps
+            </a>
+          </div>
+          <span style={{ fontSize: '0.9rem', fontWeight: 500, color: 'var(--ink)' }}>{job.address}</span>
+          {job.landmark && <span className="tiny muted">Landmark: {job.landmark}</span>}
+          {job.note && <span className="tiny muted" style={{ color: 'var(--brand-strong)' }}>Note: {job.note}</span>}
+        </div>
+
+        {job.flag === 'unreachable' && open && (
+          <p className="tiny" style={{ color: '#b91c1c', margin: 0, fontWeight: 600 }}>
+            ⚠️ You flagged customer as unreachable.
+          </p>
+        )}
+
+        {/* Action Buttons */}
         {open && (
-          <div style={{ display: 'grid', gap: 10 }}>
-            <button className="btn btn-light btn-block" disabled={picked || pending} onClick={() => act({ token, action: 'picked_up' })}>
-              <Check size={16} /> {picked ? 'Picked up' : 'I picked up the order'}
+          <div style={{ display: 'grid', gap: 8, marginTop: 4 }}>
+            {!picked ? (
+              <button
+                className="btn btn-light btn-block"
+                style={{ padding: '12px', fontSize: '0.9rem', fontWeight: 600 }}
+                disabled={pending}
+                onClick={() => act({ token, action: 'picked_up' })}
+              >
+                <Check size={16} /> I have picked up the order
+              </button>
+            ) : (
+              <div style={{ textAlign: 'center', padding: '4px', fontSize: '0.8rem', color: '#16a34a', fontWeight: 600 }}>
+                ✓ Order Picked Up
+              </div>
+            )}
+
+            <button
+              className="btn btn-primary btn-block"
+              style={{
+                padding: '14px',
+                fontSize: '0.95rem',
+                fontWeight: 700,
+                background: 'var(--brand, #059669)',
+              }}
+              disabled={pending}
+              onClick={() => act({ token, action: 'delivered' })}
+            >
+              <Check size={18} /> Mark Delivered {owesCash ? '& Cash Received' : ''}
             </button>
-            <button className="btn btn-primary btn-block" style={{ padding: 16 }} disabled={pending} onClick={() => act({ token, action: 'delivered' })}>
-              <Check size={18} /> Delivered{owesCash ? ' and cash collected' : ''}
-            </button>
-            <button className="btn btn-danger btn-block" disabled={pending} onClick={() => act({ token, action: 'unreachable' })}>
-              <UserX size={16} /> Can’t reach customer
+
+            <button
+              className="btn btn-outline btn-block"
+              style={{
+                padding: '10px',
+                fontSize: '0.82rem',
+                color: '#dc2626',
+                borderColor: '#fca5a5',
+              }}
+              disabled={pending}
+              onClick={() => act({ token, action: 'unreachable' })}
+            >
+              <UserX size={14} /> Can’t reach customer
             </button>
           </div>
         )}

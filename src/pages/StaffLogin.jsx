@@ -37,7 +37,10 @@ export default function StaffLogin() {
           <ArrowLeft size={14} /> Back to home
         </Link>
         <div>
-          <span className="avatar" style={{ marginBottom: 12 }}><Lock size={20} /></span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+            <img src="/rorder-logo.png" alt="rorder" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover' }} />
+            <span className="avatar"><Lock size={18} /></span>
+          </div>
           <h1>Restaurant sign in</h1>
           <p className="muted" style={{ marginTop: 6 }}>Manage orders, menu and riders for your restaurant.</p>
         </div>

@@ -23,3 +23,26 @@ export function getSession(db) {
   const actor = actorOf(db);
   return [db, ok({ session: actor })];
 }
+
+export function requestPasswordReset(db, _actor, { email }) {
+  if (!email || !String(email).includes('@')) return [db, fail('VALIDATION', 'Enter a valid email address.', 'email')];
+  const staff = db.staff.find((s) => s.email.toLowerCase() === email.trim().toLowerCase() && s.active);
+  if (!staff) return [db, ok({ sent: true })];
+  const token = 'mock-reset-' + Math.random().toString(36).substring(2, 10);
+  const reset = { token, staffId: staff.id, expiresAt: Date.now() + 3600000 };
+  const resets = [...(db.passwordResets || []), reset];
+  return [{ ...db, passwordResets: resets }, ok({ sent: true, demoToken: token, message: 'Reset token generated.' })];
+}
+
+export function resetPassword(db, _actor, { token, newPassword }) {
+  if (!token) return [db, fail('VALIDATION', 'Reset token is required.')];
+  if (!newPassword || newPassword.length < 8) return [db, fail('VALIDATION', 'Password must be at least 8 characters.', 'newPassword')];
+  const resets = db.passwordResets || [];
+  const reset = resets.find((r) => r.token === token.trim());
+  if (!reset) return [db, fail('NOT_FOUND', 'This password reset link is invalid or has expired.')];
+  if (reset.expiresAt < Date.now()) {
+    return [{ ...db, passwordResets: resets.filter((r) => r.token !== token) }, fail('EXPIRED', 'This reset link has expired.')];
+  }
+  const staff = db.staff.map((s) => s.id === reset.staffId ? { ...s, password: newPassword } : s);
+  return [{ ...db, staff, passwordResets: resets.filter((r) => r.token !== token) }, ok({ message: 'Password reset successfully. You can now sign in.' })];
+}
