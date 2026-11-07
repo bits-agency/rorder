@@ -14,7 +14,7 @@ export default function OrderLookup() {
   const [last4, setLast4] = useState('');
   const [error, setError] = useState('');
 
-  useDocumentMeta(`Find your order · ${tenant.name}`, tenant.brandColor);
+  useDocumentMeta(`Find your order · ${tenant.name}`, tenant.brandColor, tenant.logo);
 
   const submit = async (e) => {
     e.preventDefault();

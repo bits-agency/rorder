@@ -19,7 +19,7 @@ export default function KdsPage() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [checkedItems, setCheckedItems] = useState({}); // { [orderId_itemIndex]: boolean }
 
-  useDocumentMeta(`${tenant.name} · Kitchen Display (KDS)`);
+  useDocumentMeta(`${tenant.name} · Kitchen Display (KDS)`, tenant.brandColor, tenant.logo);
   useNoIndex();
 
   const ordersQuery = useQuery('listOrders', { tenantId: tenant.id });

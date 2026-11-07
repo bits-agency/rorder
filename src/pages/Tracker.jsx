@@ -24,7 +24,7 @@ export default function Tracker() {
   const { token } = useParams();
   const navigate = useNavigate();
   const { confirm, toast } = useFeedback();
-  useDocumentMeta(`Order tracking · ${tenant.name}`, tenant.brandColor);
+  useDocumentMeta(`Order tracking · ${tenant.name}`, tenant.brandColor, tenant.logo);
   useNoIndex();
 
   // Live: the query refetches whenever the realtime channel reports a change.

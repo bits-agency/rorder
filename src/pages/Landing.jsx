@@ -5,6 +5,7 @@ import {
   Pencil, Timer, UserRoundCheck, Wallet,
 } from 'lucide-react';
 import { useMutation } from '../api/react';
+import { useDocumentMeta } from '../utils/hooks';
 import { DEMO_MODE } from '../config';
 import { SITE } from '../data/site';
 import boardImg from '../assets/marketing/board.jpg';
@@ -55,8 +56,8 @@ const FAQ = [
 ];
 
 export default function Landing() {
+  useDocumentMeta('rorder: online ordering for restaurants in Nigeria', undefined, '/rorder-logo.png');
   useEffect(() => {
-    document.title = 'rorder: online ordering for restaurants in Nigeria';
     document.querySelector('meta[name="description"]')?.setAttribute('content', 'Give your restaurant its own ordering link, a loud kitchen screen and rider links. Cash and bank transfer, no commission on orders.');
   }, []);
 

@@ -19,7 +19,7 @@ export default function ConsoleLayout() {
   const { pathname } = useLocation();
   const [logout] = useMutation('logout', { silent: true });
   const [soundOn, setSoundOn] = useState(false); // browsers need a tap before audio may play
-  useDocumentMeta(`${tenant.name} · Console`);
+  useDocumentMeta(`${tenant.name} · Console`, tenant.brandColor, tenant.logo);
   useNoIndex();
 
   const ordersQuery = useQuery('listOrders', { tenantId: tenant.id });

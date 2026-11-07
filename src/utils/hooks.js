@@ -1,5 +1,27 @@
 import { useEffect, useState } from 'react';
 
+const DEFAULT_FAVICON = '/rorder-logo.png';
+
+export function updateFavicon(iconUrl) {
+  if (typeof document === 'undefined') return;
+  const href = iconUrl || DEFAULT_FAVICON;
+  let link = document.querySelector("link[rel~='icon']");
+  if (!link) {
+    link = document.createElement('link');
+    link.rel = 'icon';
+    document.head.appendChild(link);
+  }
+  link.href = href;
+
+  let appleLink = document.querySelector("link[rel='apple-touch-icon']");
+  if (!appleLink) {
+    appleLink = document.createElement('link');
+    appleLink.rel = 'apple-touch-icon';
+    document.head.appendChild(appleLink);
+  }
+  appleLink.href = href;
+}
+
 // Re-renders every `ms` so countdowns and "x min ago" labels stay current.
 export function useNow(ms = 1000) {
   const [now, setNow] = useState(() => Date.now());
@@ -25,19 +47,27 @@ export function useOnline() {
   return online;
 }
 
-// Sets the browser tab title (and optionally the mobile browser bar colour) for a page.
-export function useDocumentMeta(title, themeColor) {
+// Sets the browser tab title, theme colour, and dynamic restaurant favicon for a page.
+export function useDocumentMeta(title, themeColor, favicon) {
   useEffect(() => {
     const previous = document.title;
     if (title) document.title = title;
+
     const meta = document.querySelector('meta[name="theme-color"]');
     const previousColor = meta?.getAttribute('content');
     if (themeColor && meta) meta.setAttribute('content', themeColor);
+
+    const iconLink = document.querySelector("link[rel~='icon']");
+    const previousIcon = iconLink?.getAttribute('href') || DEFAULT_FAVICON;
+
+    updateFavicon(favicon || DEFAULT_FAVICON);
+
     return () => {
       document.title = previous;
       if (meta && previousColor) meta.setAttribute('content', previousColor);
+      updateFavicon(previousIcon);
     };
-  }, [title, themeColor]);
+  }, [title, themeColor, favicon]);
 }
 
 // localStorage-backed state for things that belong to this device (cart, saved details).
@@ -60,13 +90,15 @@ export function useLocalState(key, fallback) {
   return [value, setValue];
 }
 
-// Keeps private pages (console, order tracking, rider links) out of search engines.
+// Injects <meta name="robots" content="noindex" /> on pages search engines should never crawl.
 export function useNoIndex() {
   useEffect(() => {
     const meta = document.createElement('meta');
     meta.name = 'robots';
-    meta.content = 'noindex,nofollow';
+    meta.content = 'noindex, nofollow';
     document.head.appendChild(meta);
-    return () => meta.remove();
+    return () => {
+      meta.remove();
+    };
   }, []);
 }

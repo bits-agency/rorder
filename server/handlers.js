@@ -776,7 +776,7 @@ export function getRiderJob(token) {
   if (!d) return fail('NOT_FOUND', 'Delivery link not valid.');
 
   const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(d.order_id);
-  const t = db.prepare('SELECT name, city, brand_color as brandColor, phone FROM tenants WHERE id = ?').get(o.tenant_id);
+  const t = db.prepare('SELECT name, city, brand_color as brandColor, phone, logo FROM tenants WHERE id = ?').get(o.tenant_id);
   const itemCount = db.prepare('SELECT SUM(qty) as count FROM order_items WHERE order_id = ?').get(o.id).count || 0;
 
   const collectCash = (o.payment_method === 'cash' && o.payment_status === 'unpaid') ? o.total : 0;

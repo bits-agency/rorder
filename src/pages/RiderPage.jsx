@@ -37,6 +37,7 @@ export default function RiderPage() {
 }
 
 function Job({ job, act, pending, token }) {
+  useDocumentMeta(`Delivery #${job.orderId} · ${job.restaurant.name}`, job.restaurant.brandColor, job.restaurant.logo);
   const open = job.status === 'out_for_delivery';
   const picked = job.deliveryStatus === 'picked_up';
   const owesCash = job.collectCash > 0;
@@ -67,7 +68,7 @@ function Job({ job, act, pending, token }) {
         {/* Header with Branding and Status */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--line)', paddingBottom: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <img src="/rorder-logo.png" alt="rorder" style={{ width: 28, height: 28, borderRadius: 6, objectFit: 'cover' }} />
+            <img src={job.restaurant.logo || "/rorder-logo.png"} alt={job.restaurant.name} style={{ width: 28, height: 28, borderRadius: 6, objectFit: 'cover' }} />
             <span style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--ink)' }}>{job.restaurant.name}</span>
           </div>
           <span className="chip chip-brand" style={{ fontSize: '0.75rem', padding: '2px 8px' }}>

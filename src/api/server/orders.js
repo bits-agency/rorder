@@ -240,7 +240,7 @@ export function getRiderJob(db, _actor, { token }) {
   return [db, ok({
     job: {
       orderId: order.id,
-      restaurant: { name: tenant.name, brandColor: tenant.brandColor },
+      restaurant: { name: tenant.name, brandColor: tenant.brandColor, logo: tenant.logo },
       status: order.status,
       address: order.address,
       landmark: order.landmark,

@@ -23,7 +23,7 @@ export default function Storefront() {
   const { tenant } = useOutletContext();
   const navigate = useNavigate();
   const railRef = useRef(null);
-  useDocumentMeta(`${tenant.name} · Order online`, tenant.brandColor);
+  useDocumentMeta(`${tenant.name} · Order online`, tenant.brandColor, tenant.logo);
 
   const menu = useQuery('getMenu', { tenantId: tenant.id });
   const items = useMemo(() => menu.data?.items ?? [], [menu.data]);
