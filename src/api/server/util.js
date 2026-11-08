@@ -55,6 +55,7 @@ export function publicTenant(t) {
     bankTransferEnabled: !!(t.bank?.bankName && t.bank?.accountName && t.bank?.accountNumber),
     instagram: t.instagram || null, tiktok: t.tiktok || null, story: t.story || null,
     googleMapsUrl: t.googleMapsUrl || null, customDomain: t.customDomain || null,
+    plan: t.plan || 'free',
   };
 }
 

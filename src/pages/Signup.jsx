@@ -1,23 +1,48 @@
 import { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, UtensilsCrossed } from 'lucide-react';
 import { useMutation, useSession } from '../api/react';
+import { getPlan } from '../data/plans';
 import { PHONE_PATTERN } from '../utils/pricing';
 import { useDocumentMeta } from '../utils/hooks';
 
-const slugPreview = (name) => name.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 40);
+const slugPreview = (name) =>
+  name
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^\w\s-]/g, '')
+    .trim()
+    .replace(/[\s_]+/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, 40);
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-// Two short steps. The restaurant starts closed to customers; the setup checklist in the console
-// walks the owner through the rest before they turn orders on.
+// Two short steps. Creates a real restaurant in the database.
 export default function Signup() {
   const session = useSession();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  const selectedPlanId = searchParams.get('plan') || 'free';
+  const selectedCycle = searchParams.get('cycle') || 'monthly';
+  const selectedPlan = getPlan(selectedPlanId);
+
   const [signup, { pending }] = useMutation('signupTenant', { silent: true });
   const [step, setStep] = useState(1);
-  const [form, setForm] = useState({ ownerName: '', email: '', password: '', restaurantName: '', city: '', phone: '' });
+  const [form, setForm] = useState({
+    ownerName: '',
+    email: '',
+    password: '',
+    restaurantName: '',
+    city: '',
+    phone: '',
+    plan: selectedPlanId,
+    cycle: selectedCycle,
+  });
   const [errors, setErrors] = useState({});
-  useDocumentMeta('Start your free pilot · rorder');
+
+  useDocumentMeta('Start your restaurant online · rorder by BAMIETECH');
 
   if (session?.tenantSlug) return <Navigate to={`/staff/${session.tenantSlug}/orders`} replace />;
 
@@ -66,39 +91,103 @@ export default function Signup() {
 
   return (
     <div className="center-page">
-      <form className="auth-card" onSubmit={step === 1 ? next : submit} noValidate>
-        <Link to="/" className="muted tiny" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><ArrowLeft size={14} /> Back to home</Link>
+      <form className="auth-card" onSubmit={step === 1 ? next : submit} noValidate style={{ maxWidth: 460 }}>
+        <Link to="/" className="muted tiny" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+          <ArrowLeft size={14} /> Back to home
+        </Link>
+
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
             <img src="/rorder-logo.png" alt="rorder" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover' }} />
             <span className="avatar"><UtensilsCrossed size={18} /></span>
           </div>
-          <h1>Start your free pilot</h1>
-          <p className="muted" style={{ marginTop: 6 }}>Step {step} of 2: {step === 1 ? 'create your account' : 'tell us about your restaurant'}</p>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <h1 style={{ fontSize: '1.45rem', margin: 0 }}>Create your restaurant</h1>
+            <span className="chip chip-brand" style={{ fontSize: '0.74rem' }}>
+              {selectedPlan.name}
+            </span>
+          </div>
+          <p className="muted" style={{ marginTop: 6, fontSize: '0.86rem' }}>
+            Step {step} of 2: {step === 1 ? 'Personal account' : 'Restaurant & location details'}
+          </p>
+        </div>
+
+        {/* Selected Plan banner */}
+        <div
+          style={{
+            background: '#f8fafc',
+            border: '1px solid var(--line)',
+            borderRadius: 'var(--r-md)',
+            padding: '10px 14px',
+            fontSize: '0.82rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
+          <div>
+            <span className="muted">Selected Tier: </span>
+            <b>{selectedPlan.name}</b>
+            <span className="tiny muted" style={{ display: 'block' }}>
+              {selectedPlan.id === 'free' ? 'First 25 orders 100% free · 0% commission' : 'Full access · 0% commission'}
+            </span>
+          </div>
+          <Link to="/pricing" style={{ fontSize: '0.78rem', color: 'var(--brand-strong)', fontWeight: 600 }}>
+            Change plan
+          </Link>
         </div>
 
         {step === 1 ? (
           <>
-            {field('ownerName', 'Your name', { autoComplete: 'name' })}
-            {field('email', 'Email', { type: 'email', autoComplete: 'username' })}
-            {field('password', 'Password', { type: 'password', autoComplete: 'new-password' })}
-            <button className="btn btn-primary btn-block">Continue</button>
+            {field('ownerName', 'Your full name', { autoComplete: 'name', placeholder: 'e.g. Babangida Sani' })}
+            {field('email', 'Email address', { type: 'email', autoComplete: 'username', placeholder: 'e.g. owner@restaurant.ng' })}
+            {field('password', 'Password (min 8 characters)', { type: 'password', autoComplete: 'new-password', placeholder: '••••••••' })}
+            <button className="btn btn-primary btn-block" style={{ padding: '12px', fontWeight: 700 }}>
+              Continue to Step 2
+            </button>
           </>
         ) : (
           <>
-            {field('restaurantName', 'Restaurant name', { autoComplete: 'organization' })}
-            {form.restaurantName.trim().length >= 2 && <p className="tiny">Your ordering page: <b>/r/{slugPreview(form.restaurantName) || 'your-restaurant'}</b></p>}
-            {field('city', 'City', { autoComplete: 'address-level2', placeholder: 'e.g. Dutse' })}
-            {field('phone', 'Restaurant phone', { type: 'tel', autoComplete: 'tel', placeholder: '+234…' })}
+            {field('restaurantName', 'Restaurant name', { autoComplete: 'organization', placeholder: 'e.g. Mama Put Express' })}
+            {form.restaurantName.trim().length >= 2 && (
+              <p className="tiny" style={{ background: 'var(--brand-soft)', padding: '6px 10px', borderRadius: 8, color: 'var(--brand-strong)' }}>
+                Your online ordering link: <b>/r/{slugPreview(form.restaurantName) || 'your-restaurant'}</b>
+              </p>
+            )}
+            {field('city', 'City & State', { autoComplete: 'address-level2', placeholder: 'e.g. Ikeja, Lagos or Dutse' })}
+            {field('phone', 'Phone / WhatsApp number', { type: 'tel', autoComplete: 'tel', placeholder: '+234 80…' })}
             {errors.form && <p className="error-text" role="alert">{errors.form}</p>}
-            <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
-              <button type="button" className="btn btn-light" onClick={() => setStep(1)}>Back</button>
-              <button className="btn btn-primary" style={{ flex: 1 }} disabled={pending}>{pending ? 'Creating…' : 'Create my restaurant'}</button>
+            <div className="row-wrap" style={{ flexWrap: 'nowrap', gap: 10 }}>
+              <button type="button" className="btn btn-light" onClick={() => setStep(1)}>
+                Back
+              </button>
+              <button className="btn btn-primary" style={{ flex: 1, padding: '12px', fontWeight: 700 }} disabled={pending}>
+                {pending ? 'Provisioning kitchen…' : 'Launch My Restaurant'}
+              </button>
             </div>
           </>
         )}
-        <p className="tiny" style={{ textAlign: 'center' }}>By creating an account you agree to our <Link to="/terms" target="_blank" style={{ textDecoration: 'underline' }}>Terms</Link> and <Link to="/privacy" target="_blank" style={{ textDecoration: 'underline' }}>Privacy notice</Link>.</p>
-        <p className="tiny" style={{ textAlign: 'center' }}>Already have an account? <Link to="/staff/login" style={{ color: 'var(--brand-strong)', fontWeight: 600 }}>Sign in</Link></p>
+
+        <div style={{ borderTop: '1px solid var(--line)', paddingTop: 12, marginTop: 4 }}>
+          <p className="tiny" style={{ textAlign: 'center', margin: '0 0 6px 0' }}>
+            By creating an account, you agree to our{' '}
+            <Link to="/terms" target="_blank" style={{ textDecoration: 'underline' }}>
+              Terms of Service
+            </Link>{' '}
+            and{' '}
+            <Link to="/privacy" target="_blank" style={{ textDecoration: 'underline' }}>
+              Privacy Notice
+            </Link>
+            .
+          </p>
+          <p className="tiny" style={{ textAlign: 'center', margin: 0 }}>
+            Already registered?{' '}
+            <Link to="/staff/login" style={{ color: 'var(--brand-strong)', fontWeight: 600 }}>
+              Staff Sign In
+            </Link>
+          </p>
+        </div>
       </form>
     </div>
   );

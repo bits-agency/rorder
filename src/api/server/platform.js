@@ -109,7 +109,7 @@ function uniqueCode(db, name) {
   return code;
 }
 
-export function signupTenant(db, actor, { ownerName, email, password, restaurantName, city, phone }, now) {
+export function signupTenant(db, actor, { ownerName, email, password, restaurantName, city, phone, plan, cycle }, now) {
   const byPlatform = actor?.role === 'platform_admin';
   if (!isStr(ownerName, 2, 80)) return [db, fail('VALIDATION', 'Enter your name.', 'ownerName')];
   const cleanEmail = String(email ?? '').trim().toLowerCase();
@@ -132,6 +132,8 @@ export function signupTenant(db, actor, { ownerName, email, password, restaurant
     tagline: '',
     cuisines: [],
     brandColor: '#f97316',
+    plan: plan || 'free',
+    billingCycle: cycle || 'monthly',
     heroImage: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=1400&q=80',
     heroHeadline: `Order from ${name}`,
     address: '',

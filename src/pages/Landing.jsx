@@ -14,7 +14,8 @@ import storefrontImg from '../assets/marketing/storefront.jpg';
 import storefrontPhone from '../assets/marketing/storefront-phone.jpg';
 import trackerPhone from '../assets/marketing/tracker-phone.jpg';
 import riderPhone from '../assets/marketing/rider-phone.jpg';
-import { PHONE_PATTERN } from '../utils/pricing';
+import { PHONE_PATTERN, formatNaira } from '../utils/pricing';
+import { BILLING_CYCLES, PLANS, calculateSavings, getPlanPrice } from '../data/plans';
 import './landing.css';
 
 const YEAR = new Date().getFullYear();
@@ -56,6 +57,7 @@ const FAQ = [
 ];
 
 export default function Landing() {
+  const [cycle, setCycle] = useState('monthly');
   useDocumentMeta('rorder: online ordering for restaurants in Nigeria', undefined, '/rorder-logo.png');
   useEffect(() => {
     document.querySelector('meta[name="description"]')?.setAttribute('content', 'Give your restaurant its own ordering link, a loud kitchen screen and rider links. Cash and bank transfer, no commission on orders.');
@@ -72,8 +74,8 @@ export default function Landing() {
           <nav className="mk-links" aria-label="Sections">
             <a href="#how">How it works</a>
             <a href="#features">Features</a>
-            {DEMO_MODE && <a href="#try">Try it</a>}
-            <a href="#pricing">Pricing</a>
+            <Link to="/pricing">Pricing</Link>
+            <Link to="/restaurants">Restaurants</Link>
             <a href="#faq">FAQ</a>
           </nav>
           <div className="mk-nav-cta">
@@ -262,18 +264,172 @@ export default function Landing() {
 
         <section id="pricing" className="mk-section alt" aria-labelledby="price-h">
           <div className="mk-wrap mk-center">
-            <span className="mk-eyebrow">Pricing</span>
-            <h2 id="price-h">One flat monthly fee. No commission.</h2>
-            <p className="mk-lead">You pay the same whether you take ten orders or a thousand. Nothing is taken from your sales.</p>
-            <div className="mk-price" style={{ textAlign: 'left' }}>
-              <span className="chip chip-brand">{SITE.trialLabel}</span>
-              <div className="amount">{SITE.monthlyPrice ? <>{SITE.monthlyPrice}<small style={{ fontSize: '1rem', fontWeight: 500 }}> / month</small></> : 'Shared on your demo call'}</div>
-              <ul>
-                {['Your own ordering link and branded page', 'Kitchen board with sound alerts and accept timer', 'Rider links over WhatsApp', 'Cash and bank transfer', 'Menu, price and stock control', 'Owner, manager and kitchen accounts', 'Help setting up your menu'].map((t) => (
-                  <li key={t}><Check size={18} /> {t}</li>
-                ))}
-              </ul>
-              <Link to="/signup" className="btn btn-primary btn-block">Start your free pilot</Link>
+            <span className="mk-eyebrow">Fair, Simple Pricing</span>
+            <h2 id="price-h">One flat fee. 0% commission on food.</h2>
+            <p className="mk-lead">Start free with 25 pilot orders. Upgrade when you grow. Nothing is ever deducted from your food sales.</p>
+
+            {/* Cycle Switcher Tabs */}
+            <div
+              style={{
+                display: 'inline-flex',
+                background: '#f1f5f9',
+                padding: 4,
+                borderRadius: 999,
+                margin: '24px auto 32px auto',
+                border: '1px solid var(--line)',
+                gap: 4,
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+              }}
+              role="tablist"
+              aria-label="Billing frequency"
+            >
+              {BILLING_CYCLES.map((c) => {
+                const active = cycle === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setCycle(c.id)}
+                    style={{
+                      padding: '8px 18px',
+                      borderRadius: 999,
+                      border: 0,
+                      background: active ? 'var(--ink)' : 'transparent',
+                      color: active ? '#fff' : 'var(--ink-2)',
+                      fontWeight: 600,
+                      fontSize: '0.86rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <span>{c.label}</span>
+                    {c.tag && (
+                      <span
+                        style={{
+                          background: active ? 'var(--brand)' : '#e2e8f0',
+                          color: active ? '#fff' : 'var(--brand-strong)',
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          padding: '1px 6px',
+                          borderRadius: 999,
+                        }}
+                      >
+                        {c.tag}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 3 Tier Cards */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
+                gap: 20,
+                textAlign: 'left',
+                alignItems: 'stretch',
+              }}
+            >
+              {PLANS.map((plan) => {
+                const price = getPlanPrice(plan.id, cycle);
+                const savings = calculateSavings(plan.id, cycle);
+                const isGrowth = plan.id === 'growth';
+
+                return (
+                  <article
+                    key={plan.id}
+                    style={{
+                      background: '#fff',
+                      border: isGrowth ? '2px solid var(--brand)' : '1px solid var(--line)',
+                      borderRadius: 'var(--r-lg)',
+                      padding: '24px 20px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      boxShadow: isGrowth ? '0 10px 25px -5px rgba(249, 115, 22, 0.15)' : 'var(--shadow-sm)',
+                      position: 'relative',
+                    }}
+                  >
+                    {isGrowth && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: -12,
+                          left: '50%',
+                          transform: 'translateX(-50%)',
+                          background: 'var(--brand)',
+                          color: '#fff',
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          padding: '2px 10px',
+                          borderRadius: 999,
+                          letterSpacing: '0.04em',
+                          textTransform: 'uppercase',
+                        }}
+                      >
+                        Most Popular
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <h3 style={{ fontSize: '1.25rem', margin: 0 }}>{plan.name}</h3>
+                      <span className={`chip ${isGrowth ? 'chip-brand' : ''}`} style={{ fontSize: '0.74rem' }}>
+                        {plan.badge}
+                      </span>
+                    </div>
+                    <p className="muted" style={{ fontSize: '0.84rem', margin: '4px 0 14px 0', minHeight: 36 }}>
+                      {plan.tagline}
+                    </p>
+
+                    <div style={{ paddingBottom: 14, borderBottom: '1px solid var(--line)', marginBottom: 16 }}>
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
+                        <span style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--ink)' }}>
+                          {price === 0 ? 'Free' : formatNaira(price)}
+                        </span>
+                        {price > 0 && (
+                          <span className="muted" style={{ fontSize: '0.82rem' }}>
+                            {cycle === 'monthly' ? '/ mo' : cycle === 'half_yearly' ? '/ 6 mos' : '/ yr'}
+                          </span>
+                        )}
+                      </div>
+                      {savings > 0 && (
+                        <p style={{ margin: '4px 0 0 0', fontSize: '0.76rem', color: 'var(--green-700, #15803d)', fontWeight: 600 }}>
+                          ✓ Save {formatNaira(savings)}
+                        </p>
+                      )}
+                    </div>
+
+                    <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 20px 0', display: 'grid', gap: 8, fontSize: '0.84rem', flex: 1 }}>
+                      {plan.features.slice(0, 7).map((f, i) => (
+                        <li key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <Check size={15} style={{ color: 'var(--green-600, #16a34a)', flexShrink: 0 }} />
+                          <span>{f.text}</span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    <Link
+                      to={`/signup?plan=${plan.id}${plan.id !== 'free' ? `&cycle=${cycle}` : ''}`}
+                      className={`btn btn-block ${isGrowth ? 'btn-primary' : 'btn-outline'}`}
+                      style={{ padding: '10px', fontSize: '0.88rem', textAlign: 'center' }}
+                    >
+                      {plan.id === 'free' ? 'Start 25 Free Orders' : `Get ${plan.name}`}
+                    </Link>
+                  </article>
+                );
+              })}
+            </div>
+
+            <div style={{ marginTop: 24 }}>
+              <Link to="/pricing" style={{ color: 'var(--brand-strong)', fontWeight: 600, fontSize: '0.92rem' }}>
+                View full plan comparison & FAQs →
+              </Link>
             </div>
           </div>
         </section>
@@ -308,17 +464,61 @@ export default function Landing() {
         </section>
       </main>
 
+      {/* SEO Rich Multi-Column Footer */}
       <footer className="mk-footer">
         <div className="mk-wrap">
-          <span className="mk-logo" style={{ fontSize: '1.05rem', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <img src="/rorder-logo.png" alt="rorder" style={{ height: 26, width: 'auto', borderRadius: 6, objectFit: 'contain' }} />
-          </span>
-          <span>© {YEAR} rorder by BAMIETECH</span>
-          <Link to="/admin">Platform Admin</Link>
-          <Link to="/privacy">Privacy</Link>
-          <Link to="/terms">Terms</Link>
-          {DEMO_MODE && <Link to="/restaurants">Demo restaurants</Link>}
-          {SITE.email && <a href={`mailto:${SITE.email}`}>{SITE.email}</a>}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 32, paddingBottom: 32, borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                <img src="/rorder-logo.png" alt="rorder" style={{ height: 32, width: 'auto', borderRadius: 8, objectFit: 'contain' }} />
+              </div>
+              <p className="tiny muted" style={{ lineHeight: 1.6 }}>
+                Food ordering and kitchen operating system for restaurants in Nigeria. Keep your profits, brand, and customers.
+              </p>
+              <span className="tiny" style={{ color: 'var(--brand-strong)', fontWeight: 600 }}>
+                by BAMIETECH IT SOLUTIONS
+              </span>
+            </div>
+
+            <div>
+              <b style={{ color: '#fff', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Product & Plans</b>
+              <div style={{ display: 'grid', gap: 8, fontSize: '0.82rem' }}>
+                <Link to="/pricing">Pricing & Plans</Link>
+                <a href="#features">Kitchen Display (KDS)</a>
+                <a href="#how">Rider WhatsApp Links</a>
+                <Link to="/signup">Start Free Pilot</Link>
+              </div>
+            </div>
+
+            <div>
+              <b style={{ color: '#fff', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Locations & Hubs</b>
+              <div style={{ display: 'grid', gap: 8, fontSize: '0.82rem' }}>
+                <Link to="/restaurants">Restaurants in Lagos</Link>
+                <Link to="/restaurants">Restaurants in Abuja</Link>
+                <Link to="/restaurants">Restaurants in Dutse & North</Link>
+                <Link to="/restaurants">Directory of spots</Link>
+              </div>
+            </div>
+
+            <div>
+              <b style={{ color: '#fff', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Company & Trust</b>
+              <div style={{ display: 'grid', gap: 8, fontSize: '0.82rem' }}>
+                <Link to="/privacy">Privacy Notice (NDPR)</Link>
+                <Link to="/terms">Terms of Service</Link>
+                <Link to="/admin">Platform Admin</Link>
+                {SITE.whatsapp && (
+                  <a href={waLink('Hello rorder support')} target="_blank" rel="noreferrer">
+                    WhatsApp Support
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 20, flexWrap: 'wrap', gap: 12 }}>
+            <span className="tiny muted">© {YEAR} rorder by BAMIETECH IT SOLUTIONS. All rights reserved.</span>
+            <span className="tiny muted">0% Commission · Built for Nigerian food businesses</span>
+          </div>
         </div>
       </footer>
     </div>

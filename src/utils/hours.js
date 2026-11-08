@@ -56,6 +56,9 @@ export function openStatus(tenant, now = Date.now()) {
   if (tenant.status === 'suspended') {
     return { open: false, reason: 'suspended', message: `${tenant.name} is not available right now.` };
   }
+  if (tenant.orderCapReached) {
+    return { open: false, reason: 'cap_reached', message: `${tenant.name} is temporarily not taking online orders right now. Tap below to contact them directly.` };
+  }
   if (!tenant.acceptingOrders) {
     return { open: false, reason: 'paused', message: `${tenant.name} is not taking orders right now.` };
   }

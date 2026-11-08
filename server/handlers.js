@@ -43,6 +43,8 @@ export function getTenantBySlug(slug) {
 
   const zones = db.prepare('SELECT id, name, fee FROM delivery_zones WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
   const bank = db.prepare('SELECT * FROM tenant_bank WHERE tenant_id = ?').get(t.id);
+  const orderCount = db.prepare('SELECT count(*) as count FROM orders WHERE tenant_id = ?').get(t.id)?.count || 0;
+  const isCapReached = (t.plan === 'free' || t.plan === 'pilot') && orderCount >= 25;
 
   return ok({
     tenant: {
@@ -78,6 +80,9 @@ export function getTenantBySlug(slug) {
       story: t.story || null,
       googleMapsUrl: t.google_maps_url || null,
       customDomain: t.custom_domain || null,
+      plan: t.plan || 'free',
+      totalOrders: orderCount,
+      orderCapReached: isCapReached,
     },
   });
 }
@@ -149,6 +154,9 @@ export function getTenantAdmin(actor, { tenantId }) {
       story: t.story || null,
       googleMapsUrl: t.google_maps_url || null,
       customDomain: t.custom_domain || null,
+      plan: t.plan || 'free',
+      totalOrders: orderCount,
+      orderCapReached: isCapReached,
     },
   });
 }
@@ -462,6 +470,9 @@ export function placeOrder({ tenantId, draft }) {
 
   // Calculate sequence code
   const countRow = db.prepare('SELECT count(*) as count FROM orders WHERE tenant_id = ?').get(tenantId);
+  if ((tenant.plan === 'free' || tenant.plan === 'pilot') && countRow.count >= 25) {
+    return fail('PLAN_LIMIT', 'This restaurant has reached its 25 free pilot orders limit. Please contact them directly on WhatsApp.');
+  }
   const seq = 1001 + countRow.count;
   const orderId = `${tenant.code}-${seq}`;
   const token = randomUUID();
@@ -1441,7 +1452,7 @@ export function subscribePlan(actor, { tenantId, plan, reference }) {
 
 // ── Self-Serve Signup ─────────────────────────────────────────────────────────
 
-export function signupTenant(actor, { ownerName, email, password, restaurantName, city, phone }) {
+export function signupTenant(actor, { ownerName, email, password, restaurantName, city, phone, plan, cycle: _cycle }) {
   if (!ownerName || ownerName.trim().length < 2) return fail('VALIDATION', 'Enter your name.', 'ownerName');
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail.includes('@')) return fail('VALIDATION', 'Enter a valid email address.', 'email');
@@ -1472,9 +1483,9 @@ export function signupTenant(actor, { ownerName, email, password, restaurantName
     ) VALUES (
       ?, ?, ?, ?, ?, '#f97316', ?, ?, 0,
       10, 1500, 0.075, 0, 40, 20,
-      100000, 'active', ?, ?, 'pilot', 'active'
+      100000, 'active', ?, ?, ?, 'active'
     )
-  `).run(tenantId, slug, code, rName, city.trim(), city.trim(), phone.trim(), trialEnds, now);
+  `).run(tenantId, slug, code, rName, city.trim(), city.trim(), phone.trim(), trialEnds, now, plan || 'free');
 
   const staffId = `s-${randomBytes(4).toString('hex')}`;
   db.prepare(`

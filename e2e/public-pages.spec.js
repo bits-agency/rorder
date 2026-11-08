@@ -20,6 +20,44 @@ test.describe('legal pages and restaurant information', () => {
     await expect(page.getByText('By ordering you agree to our')).toBeVisible();
   });
 
+  test('pricing page displays 3 tiers, cycle switcher and links to signup with preselected plan', async ({ page }) => {
+    await page.goto('/pricing');
+    await expect(page.getByRole('heading', { name: /Zero commission on orders/i })).toBeVisible();
+
+    // Verify 3 tiers are rendered
+    await expect(page.getByRole('heading', { name: 'Free Pilot' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Growth', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Enterprise' })).toBeVisible();
+
+    // Default is monthly
+    await expect(page.getByText('₦15,000')).toBeVisible();
+    await expect(page.getByText('₦35,000')).toBeVisible();
+
+    // Switch to 6-Month billing cycle
+    await page.getByRole('tab', { name: /6 Months/i }).click();
+    await expect(page.getByText('₦76,500')).toBeVisible();
+    await expect(page.getByText('Save 15%')).toBeVisible();
+
+    // Switch to 1-Year billing cycle
+    await page.getByRole('tab', { name: /1 Year/i }).click();
+    await expect(page.getByText('₦135,000')).toBeVisible();
+    await expect(page.getByText('Save 25%')).toBeVisible();
+
+    // Click "Start 25 Free Orders" on Free Pilot
+    await page.getByRole('link', { name: 'Start 25 Free Orders' }).click();
+    await expect(page).toHaveURL(/\/signup\?plan=free/);
+    await expect(page.getByText('Selected Tier:')).toBeVisible();
+    await expect(page.getByText('First 25 orders 100% free')).toBeVisible();
+  });
+
+  test('public SEO footer displays platform details and BAMIETECH attribution', async ({ page }) => {
+    await page.goto('/');
+    const footer = page.getByRole('contentinfo');
+    await expect(footer.getByText(/BAMIETECH IT SOLUTIONS/).first()).toBeVisible();
+    await expect(footer.getByRole('link', { name: 'Pricing & Plans' })).toBeVisible();
+    await expect(footer.getByRole('link', { name: 'Platform Admin' })).toBeVisible();
+  });
+
   test('legal pages pass the accessibility scan', async ({ page }) => {
     for (const path of ['/privacy', '/terms']) {
       await page.goto(path);
