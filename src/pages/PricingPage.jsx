@@ -56,11 +56,10 @@ export default function PricingPage() {
             <Link to="/#how">How it works</Link>
             <Link to="/#features">Features</Link>
             <Link to="/pricing" style={{ fontWeight: 700, color: 'var(--brand-strong)' }}>Pricing</Link>
-            <Link to="/restaurants">Restaurants</Link>
             <a href="#faq">FAQ</a>
           </nav>
           <div className="mk-nav-cta">
-            <a href="#how" className="btn btn-outline btn-sm">How it works</a>
+            <Link to="/staff/login" style={{ color: 'var(--ink-2)', fontWeight: 600, fontSize: '0.92rem', padding: '6px 12px' }}>Sign in</Link>
             <Link to="/signup" className="btn btn-primary btn-sm">Start free pilot</Link>
           </div>
         </div>
@@ -421,12 +420,12 @@ export default function PricingPage() {
             </div>
 
             <div>
-              <b style={{ color: '#fff', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Locations & Hubs</b>
+              <b style={{ color: '#fff', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Solutions & Architecture</b>
               <div style={{ display: 'grid', gap: 8, fontSize: '0.82rem' }}>
-                <Link to="/restaurants">Restaurants in Lagos</Link>
-                <Link to="/restaurants">Restaurants in Abuja</Link>
-                <Link to="/restaurants">Restaurants in Dutse & North</Link>
-                <Link to="/restaurants">Directory of spots</Link>
+                <Link to="/#features">Custom Subdomains & SSL</Link>
+                <Link to="/#features">Thermal Receipt Printing</Link>
+                <Link to="/pricing">0% Commission Model</Link>
+                <Link to="/#how">Direct WhatsApp Integration</Link>
               </div>
             </div>
 

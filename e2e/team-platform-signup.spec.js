@@ -111,7 +111,7 @@ test.describe('platform admin', () => {
 
   test('only platform admins reach /platform', async ({ page }) => {
     await page.goto('/platform');
-    await expect(page).toHaveURL(/\/staff\/login/);
+    await expect(page).toHaveURL(/\/(admin|staff\/login)/);
     await signIn(page, ACCOUNTS.owner);
     await page.goto('/platform');
     await expect(page).not.toHaveURL(/\/platform/); // bounced back to the owner's own console

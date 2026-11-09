@@ -24,5 +24,6 @@ export const ENDPOINTS = {
 // Endpoints that only read. They are never failed by chaos mode and never need a write.
 export const READ_ENDPOINTS = new Set([
   'getTenantBySlug', 'listPublicTenants', 'getTenantAdmin', 'getMenu', 'getMenuAdmin', 'getOrderByToken',
-  'listOrders', 'getOrdersByTokens', 'getRiderJob', 'checkPhone', 'listTeam', 'listLeads', 'listTenantStats', 'getReport', 'getSession', 'getBillingInfo', 'getRiderReconciliation',
+  'listOrders', 'getOrdersByTokens', 'getRiderJob', 'checkPhone', 'listTeam', 'listLeads', 'listTenantStats',
+  'listPlatformStaff', 'lookupGlobalOrder', 'listTenantInvoices', 'getReport', 'getSession', 'getBillingInfo', 'getRiderReconciliation',
 ]);

@@ -301,6 +301,9 @@ export const DEMO_STAFF = [
   { id: 'u-mpk', name: 'Ngozi Eze', email: 'manager@mamaput.ng', password: 'mamaput-demo', role: 'manager', tenantId: 't-mamaput', active: true },
   { id: 'u-slr', name: 'Hauwa Sani', email: 'manager@slice.ng', password: 'slice-demo', role: 'manager', tenantId: 't-slice', active: true },
   { id: 'u-plat', name: 'Platform Admin', email: 'admin@rorder.io', password: 'rorder-demo', role: 'platform_admin', tenantId: null, active: true },
+  { id: 'u-plat-super', name: 'BAMIETECH MD', email: 'superadmin@bamietech.ng', password: 'bamie-super', role: 'super_admin', tenantId: null, active: true },
+  { id: 'u-plat-ops', name: 'BAMIETECH Onboarding', email: 'onboarding@bamietech.ng', password: 'bamie-onboard', role: 'operations_onboarding', tenantId: null, active: true },
+  { id: 'u-plat-sup', name: 'BAMIETECH Support', email: 'support@bamietech.ng', password: 'bamie-support', role: 'support_agent', tenantId: null, active: true },
 ];
 
 const mins = (n) => Date.now() - n * 60 * 1000;

@@ -1137,8 +1137,19 @@ export function getReport(actor, { tenantId, days = 7 }) {
 
 // ── Platform Admin ────────────────────────────────────────────────────────────
 
+const PLATFORM_ROLES = ['platform_admin', 'super_admin', 'operations_onboarding', 'support_agent'];
+function isPlatformRole(role) {
+  return PLATFORM_ROLES.includes(role);
+}
+function isSuperAdminRole(role) {
+  return role === 'super_admin' || role === 'platform_admin';
+}
+function canBillRole(role) {
+  return isSuperAdminRole(role) || role === 'operations_onboarding';
+}
+
 export function listTenantStats(actor) {
-  if (actor?.role !== 'platform_admin') return fail('FORBIDDEN', 'Platform admin only.');
+  if (!isPlatformRole(actor?.role)) return fail('FORBIDDEN', 'Platform staff only.');
 
   const tenants = db.prepare('SELECT * FROM tenants ORDER BY created_at DESC').all();
   const rows = tenants.map((t) => {
@@ -1159,9 +1170,12 @@ export function listTenantStats(actor) {
         status: t.status,
         acceptingOrders: !!t.accepting_orders,
         trialEndsAt: t.trial_ends_at,
-        plan: t.plan || 'pilot',
+        plan: t.plan || 'free',
         subscriptionStatus: t.subscription_status || 'active',
         subscriptionRenewsAt: t.subscription_renews_at,
+        phone: t.phone,
+        whatsapp: t.whatsapp,
+        brandColor: t.brand_color,
       },
       totalOrders,
       liveOrders,
@@ -1176,7 +1190,7 @@ export function listTenantStats(actor) {
 }
 
 export function listLeads(actor) {
-  if (actor?.role !== 'platform_admin') return fail('FORBIDDEN', 'Platform admin only.');
+  if (!isPlatformRole(actor?.role)) return fail('FORBIDDEN', 'Platform staff only.');
   const leads = db.prepare('SELECT * FROM leads ORDER BY created_at DESC').all();
   return ok({ leads });
 }
@@ -1191,29 +1205,30 @@ export function submitLead({ name, restaurant, phone, city }) {
 }
 
 export function setLeadStatus(actor, { leadId, status }) {
-  if (actor?.role !== 'platform_admin') return fail('FORBIDDEN', 'Platform admin only.');
+  if (!canBillRole(actor?.role)) return fail('FORBIDDEN', 'Operations or Superadmin only.');
   db.prepare('UPDATE leads SET status = ? WHERE id = ?').run(status, leadId);
   return ok();
 }
 
 export function setTenantStatus(actor, { tenantId, status }) {
-  if (actor?.role !== 'platform_admin') return fail('FORBIDDEN', 'Platform admin only.');
+  if (!canBillRole(actor?.role)) return fail('FORBIDDEN', 'Operations or Superadmin only.');
   db.prepare('UPDATE tenants SET status = ? WHERE id = ?').run(status, tenantId);
   realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
   return ok();
 }
 
-export function setTenantPlan(actor, { tenantId, plan }) {
-  if (actor?.role !== 'platform_admin') return fail('FORBIDDEN', 'Platform admin only.');
-  const renewsAt = new Date(Date.now() + 30 * 86400000).toISOString();
+export function setTenantPlan(actor, { tenantId, plan, cycle }) {
+  if (!canBillRole(actor?.role)) return fail('FORBIDDEN', 'Operations or Superadmin only.');
+  const durationDays = cycle === 'yearly' ? 365 : cycle === 'half_yearly' ? 180 : 30;
+  const renewsAt = new Date(Date.now() + durationDays * 86400000).toISOString();
   db.prepare('UPDATE tenants SET plan = ?, subscription_status = ?, subscription_renews_at = ? WHERE id = ?')
     .run(plan, 'active', renewsAt, tenantId);
   realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
-  return ok();
+  return ok({ renewsAt });
 }
 
-export function createTenant(actor, { name, city, phone, ownerName, email, password }) {
-  if (actor && actor.role !== 'platform_admin') return fail('FORBIDDEN', 'Platform admin only.');
+export function createTenant(actor, { name, city, phone, ownerName, email, password, plan, cycle, paymentMethod, amountPaid, reference, note }) {
+  if (!canBillRole(actor?.role)) return fail('FORBIDDEN', 'Operations or Superadmin only.');
 
   const slug = name.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 40);
   const exists = db.prepare('SELECT id FROM tenants WHERE slug = ?').get(slug);
@@ -1225,19 +1240,22 @@ export function createTenant(actor, { name, city, phone, ownerName, email, passw
   const tenantId = `t-${slug}`;
   const code = name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'RST';
   const now = Date.now();
-  const trialEnds = new Date(now + 30 * 86400000).toISOString();
+  const selectedPlan = plan || 'free';
+  const selectedCycle = cycle || 'monthly';
+  const durationDays = selectedCycle === 'yearly' ? 365 : selectedCycle === 'half_yearly' ? 180 : 30;
+  const renewsAt = new Date(now + durationDays * 86400000).toISOString();
 
   db.prepare(`
     INSERT INTO tenants (
       id, slug, code, name, city, brand_color, address, phone, accepting_orders,
       accept_window_min, delivery_fee, vat_rate, min_order, eta_delivery, eta_pickup,
-      cod_cap, status, trial_ends_at, created_at
+      cod_cap, status, plan, subscription_status, subscription_renews_at, created_at
     ) VALUES (
       ?, ?, ?, ?, ?, '#f97316', ?, ?, 0,
       10, 1000, 0.075, 2000, 35, 15,
-      100000, 'active', ?, ?
+      100000, 'active', ?, 'active', ?, ?
     )
-  `).run(tenantId, slug, code, name.trim(), city.trim(), city.trim(), phone.trim(), trialEnds, now);
+  `).run(tenantId, slug, code, name.trim(), city.trim(), city.trim(), phone.trim(), selectedPlan, renewsAt, now);
 
   const staffId = `s-${randomBytes(4).toString('hex')}`;
   db.prepare(`
@@ -1245,8 +1263,190 @@ export function createTenant(actor, { name, city, phone, ownerName, email, passw
     VALUES (?, ?, ?, ?, ?, 'owner', 1, ?)
   `).run(staffId, tenantId, ownerName.trim(), email.toLowerCase().trim(), password, now);
 
-  return ok({ tenant: { id: tenantId, slug, name } });
+  // If upfront payment was made, record it
+  if (amountPaid && Number(amountPaid) > 0) {
+    const invId = `inv-${randomBytes(4).toString('hex')}`;
+    db.prepare(`
+      INSERT INTO tenant_invoices (id, tenant_id, plan, cycle, amount, reference, payment_method, status, recorded_by, note, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'paid', ?, ?, ?)
+    `).run(
+      invId, tenantId, selectedPlan, selectedCycle, Number(amountPaid),
+      reference || `PAY-${Date.now()}`, paymentMethod || 'bank_transfer',
+      actor?.name || 'Onboarding Agent', note || 'Initial subscription payment', now
+    );
+  }
+
+  return ok({ tenant: { id: tenantId, slug, name, plan: selectedPlan } });
 }
+
+// ── BAMIETECH Team Management (Superadmin Only) ───────────────────────────────
+
+export function listPlatformStaff(actor) {
+  if (!isSuperAdminRole(actor?.role)) return fail('FORBIDDEN', 'Superadmin only.');
+  const staff = db.prepare('SELECT id, name, email, role, active, created_at FROM staff WHERE tenant_id IS NULL ORDER BY created_at DESC').all();
+  return ok({ staff });
+}
+
+export function createPlatformStaff(actor, { name, email, password, role }) {
+  if (!isSuperAdminRole(actor?.role)) return fail('FORBIDDEN', 'Superadmin only.');
+  if (!name || name.trim().length < 2) return fail('VALIDATION', 'Enter full name.', 'name');
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail.includes('@')) return fail('VALIDATION', 'Enter a valid email address.', 'email');
+  if (!password || password.length < 8) return fail('VALIDATION', 'Password must be at least 8 characters.', 'password');
+  if (!PLATFORM_ROLES.includes(role)) return fail('VALIDATION', 'Invalid internal role.', 'role');
+
+  const exists = db.prepare('SELECT id FROM staff WHERE email = ?').get(cleanEmail);
+  if (exists) return fail('CONFLICT', 'An account with this email already exists.', 'email');
+
+  const id = `s-plat-${randomBytes(4).toString('hex')}`;
+  const now = Date.now();
+  db.prepare(`
+    INSERT INTO staff (id, tenant_id, name, email, password, role, active, created_at)
+    VALUES (?, NULL, ?, ?, ?, ?, 1, ?)
+  `).run(id, name.trim(), cleanEmail, password, role, now);
+
+  return ok({ staff: { id, name: name.trim(), email: cleanEmail, role } });
+}
+
+export function deletePlatformStaff(actor, { staffId }) {
+  if (!isSuperAdminRole(actor?.role)) return fail('FORBIDDEN', 'Superadmin only.');
+  if (actor.id === staffId) return fail('FORBIDDEN', 'You cannot delete your own administrative account.');
+
+  db.prepare('DELETE FROM staff WHERE id = ? AND tenant_id IS NULL').run(staffId);
+  return ok();
+}
+
+// ── Global Order Lookup (All Platform Staff) ──────────────────────────────────
+
+export function lookupGlobalOrder(actor, { query }) {
+  if (!isPlatformRole(actor?.role)) return fail('FORBIDDEN', 'Platform staff only.');
+  const q = String(query || '').trim();
+  if (!q) return ok({ orders: [] });
+
+  const digits = q.replace(/\D/g, '');
+  const digitsPattern = digits.length >= 6 ? `%${digits.slice(-8)}%` : null;
+
+  const orders = db.prepare(`
+    SELECT o.*, t.name as tenant_name, t.slug as tenant_slug, t.phone as tenant_phone, t.whatsapp as tenant_whatsapp
+    FROM orders o
+    JOIN tenants t ON o.tenant_id = t.id
+    WHERE o.id LIKE ? OR o.token LIKE ? OR o.customer_phone LIKE ? OR o.customer_name LIKE ?
+       OR (? IS NOT NULL AND REPLACE(REPLACE(REPLACE(REPLACE(o.customer_phone, ' ', ''), '-', ''), '+', ''), '(', '') LIKE ?)
+    ORDER BY o.created_at DESC
+    LIMIT 20
+  `).all(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, digitsPattern, digitsPattern || '%');
+
+  const enriched = orders.map((o) => {
+    const items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(o.id);
+    return {
+      id: o.id,
+      token: o.token,
+      status: o.status,
+      orderType: o.order_type,
+      customer: { name: o.customer_name, phone: o.customer_phone },
+      address: o.address,
+      landmark: o.landmark,
+      zoneName: o.zone_name,
+      paymentMethod: o.payment_method,
+      paymentStatus: o.payment_status,
+      total: o.total,
+      createdAt: o.created_at,
+      etaMinutes: o.eta_minutes,
+      items: items.map((it) => ({
+        id: it.id,
+        name: it.name,
+        qty: it.qty,
+        unitPrice: it.unit_price,
+        modifiers: JSON.parse(it.modifiers || '[]'),
+      })),
+      tenant: {
+        id: o.tenant_id,
+        name: o.tenant_name,
+        slug: o.tenant_slug,
+        phone: o.tenant_phone,
+        whatsapp: o.tenant_whatsapp,
+      },
+    };
+  });
+
+  return ok({ orders: enriched });
+}
+
+// ── Manual Subscriptions & Billing Ledger ─────────────────────────────────────
+
+export function recordManualSubscription(actor, { tenantId, plan, cycle, amount, reference, paymentMethod, note }) {
+  if (!canBillRole(actor?.role)) return fail('FORBIDDEN', 'Operations or Superadmin only.');
+
+  const tenant = db.prepare('SELECT id, name FROM tenants WHERE id = ?').get(tenantId);
+  if (!tenant) return fail('NOT_FOUND', 'Tenant restaurant not found.');
+
+  const durationDays = cycle === 'yearly' ? 365 : cycle === 'half_yearly' ? 180 : 30;
+  const now = Date.now();
+  const renewsAt = new Date(now + durationDays * 86400000).toISOString();
+
+  db.prepare(`
+    UPDATE tenants
+    SET plan = ?, subscription_status = 'active', subscription_renews_at = ?
+    WHERE id = ?
+  `).run(plan || 'growth', renewsAt, tenantId);
+
+  const invId = `inv-${randomBytes(4).toString('hex')}`;
+  db.prepare(`
+    INSERT INTO tenant_invoices (id, tenant_id, plan, cycle, amount, reference, payment_method, status, recorded_by, note, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'paid', ?, ?, ?)
+  `).run(
+    invId, tenantId, plan || 'growth', cycle || 'monthly', Number(amount) || 0,
+    reference || `MAN-${Date.now()}`, paymentMethod || 'bank_transfer',
+    actor?.name || 'Platform Staff', note || '', now
+  );
+
+  realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
+  return ok({ id: invId, renewsAt });
+}
+
+export function listTenantInvoices(actor, { tenantId }) {
+  if (!isPlatformRole(actor?.role) && actor?.tenantId !== tenantId) {
+    return fail('FORBIDDEN', 'Access denied.');
+  }
+
+  let invoices;
+  if (tenantId) {
+    invoices = db.prepare(`
+      SELECT i.*, t.name as tenant_name, t.slug as tenant_slug
+      FROM tenant_invoices i
+      JOIN tenants t ON i.tenant_id = t.id
+      WHERE i.tenant_id = ?
+      ORDER BY i.created_at DESC
+    `).all(tenantId);
+  } else {
+    invoices = db.prepare(`
+      SELECT i.*, t.name as tenant_name, t.slug as tenant_slug
+      FROM tenant_invoices i
+      JOIN tenants t ON i.tenant_id = t.id
+      ORDER BY i.created_at DESC
+      LIMIT 100
+    `).all();
+  }
+
+  return ok({
+    invoices: invoices.map((inv) => ({
+      id: inv.id,
+      tenantId: inv.tenant_id,
+      tenantName: inv.tenant_name,
+      tenantSlug: inv.tenant_slug,
+      plan: inv.plan,
+      cycle: inv.cycle,
+      amount: inv.amount,
+      reference: inv.reference,
+      paymentMethod: inv.payment_method,
+      status: inv.status,
+      recordedBy: inv.recorded_by,
+      note: inv.note,
+      createdAt: inv.created_at,
+    })),
+  });
+}
+
 
 export function isPhoneVerified(tenantId, phone) {
   const row = db.prepare('SELECT verified_until FROM phone_verifications WHERE tenant_id = ? AND phone = ?').get(tenantId, phone);

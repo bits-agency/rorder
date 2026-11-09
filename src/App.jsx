@@ -5,6 +5,7 @@ import PageLoader from './components/PageLoader';
 import { ErrorState } from './components/QueryState';
 import { useQuery, usePersistErrors, useSession } from './api/react';
 import { detectTenantHost } from './utils/domain';
+import { isPlatformStaff } from './data/platformRoles';
 import NotFound from './pages/NotFound';
 
 // Each screen is its own chunk: a customer never downloads the console, and the marketing
@@ -54,7 +55,7 @@ function StaffGuard() {
   const location = useLocation();
   const session = useSession();
   const pub = useQuery('getTenantBySlug', { slug });
-  const authorized = !!session && !!pub.data && (session.role === 'platform_admin' || session.tenantId === pub.data.tenant.id);
+  const authorized = !!session && !!pub.data && (isPlatformStaff(session.role) || session.tenantId === pub.data.tenant.id);
   const admin = useQuery('getTenantAdmin', { tenantId: pub.data?.tenant.id }, { enabled: authorized });
 
   if (!session) return <Navigate to={`/r/${slug}/staff`} replace state={{ from: location.pathname }} />;
@@ -69,7 +70,7 @@ function StaffGuard() {
 
 function PlatformGuard() {
   const session = useSession();
-  if (session?.role !== 'platform_admin') return <Navigate to="/admin" replace />;
+  if (!session || !isPlatformStaff(session.role)) return <Navigate to="/admin" replace />;
   return <Outlet />;
 }
 

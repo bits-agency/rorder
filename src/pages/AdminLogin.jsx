@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useMutation, useSession } from '../api/react';
 import { useDocumentMeta, useNoIndex } from '../utils/hooks';
+import { isPlatformStaff } from '../data/platformRoles';
 
 export default function AdminLogin() {
   const session = useSession();
@@ -15,7 +16,7 @@ export default function AdminLogin() {
   useDocumentMeta('Platform Administration · rorder');
   useNoIndex();
 
-  if (session?.role === 'platform_admin') {
+  if (session && isPlatformStaff(session.role)) {
     return <Navigate to="/platform" replace />;
   }
 
@@ -25,8 +26,8 @@ export default function AdminLogin() {
 
     const result = await login({ email: email.trim(), password });
     if (result.ok) {
-      if (result.session.role !== 'platform_admin') {
-        setError('Access denied. This portal is exclusively for BAMIETECH platform administrators.');
+      if (!isPlatformStaff(result.session.role)) {
+        setError('Access denied. This portal is exclusively for BAMIETECH platform personnel.');
         return;
       }
       navigate('/platform', { replace: true });

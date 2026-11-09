@@ -6,7 +6,9 @@ import { actorOf, authorize, fail, hitLimit, isStr, ok, slugify, uid } from './u
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const RESERVED_SLUGS = new Set(['admin', 'api', 'app', 'www', 'staff', 'platform', 'rider', 'r', 'o', 'signup', 'restaurants', 'login', 'static', 'assets']);
 const TRIAL_MS = 30 * 24 * 60 * 60 * 1000;
-const PLATFORM = ['platform_admin'];
+const PLATFORM = ['platform_admin', 'super_admin', 'operations_onboarding', 'support_agent'];
+const SUPER_ONLY = ['platform_admin', 'super_admin'];
+const BILLING_ROLES = ['platform_admin', 'super_admin', 'operations_onboarding'];
 
 // ── Leads from the marketing site ─────────────────────────────────────────────────────
 
@@ -163,3 +165,138 @@ export function signupTenant(db, actor, { ownerName, email, password, restaurant
   };
   return [next, ok({ tenant: { id: tenant.id, slug, name }, session: byPlatform ? null : actorOf(next) })];
 }
+
+// ── BAMIETECH Internal Team Management ────────────────────────────────────────────────
+
+export function listPlatformStaff(db, actor) {
+  const denied = authorize(actor, undefined, SUPER_ONLY);
+  if (denied) return [db, denied];
+  const staff = (db.staff || []).filter((s) => !s.tenantId).map((s) => ({
+    id: s.id,
+    name: s.name,
+    email: s.email,
+    role: s.role,
+    active: !!s.active,
+  }));
+  return [db, ok({ staff })];
+}
+
+export function createPlatformStaff(db, actor, { name, email, password, role }, now) {
+  const denied = authorize(actor, undefined, SUPER_ONLY);
+  if (denied) return [db, denied];
+  if (!isStr(name, 2, 80)) return [db, fail('VALIDATION', 'Enter full name.', 'name')];
+  const cleanEmail = String(email ?? '').trim().toLowerCase();
+  if (!EMAIL.test(cleanEmail)) return [db, fail('VALIDATION', 'Enter a valid email address.', 'email')];
+  if (typeof password !== 'string' || password.length < 8) return [db, fail('VALIDATION', 'Password must be at least 8 characters.', 'password')];
+  if (!PLATFORM.includes(role)) return [db, fail('VALIDATION', 'Invalid internal role.', 'role')];
+
+  if ((db.staff || []).some((s) => s.email.toLowerCase() === cleanEmail)) {
+    return [db, fail('CONFLICT', 'An account with this email already exists.', 'email')];
+  }
+
+  const newStaff = {
+    id: uid('u-plat-'),
+    name: name.trim(),
+    email: cleanEmail,
+    password,
+    role,
+    tenantId: null,
+    active: true,
+    createdAt: now,
+  };
+
+  return [{ ...db, staff: [...(db.staff || []), newStaff] }, ok({ staff: newStaff })];
+}
+
+export function deletePlatformStaff(db, actor, { staffId }) {
+  const denied = authorize(actor, undefined, SUPER_ONLY);
+  if (denied) return [db, denied];
+  if (actor.id === staffId) return [db, fail('FORBIDDEN', 'You cannot delete your own administrative account.')];
+
+  return [{ ...db, staff: (db.staff || []).filter((s) => s.id !== staffId) }, ok()];
+}
+
+// ── Support & Global Order Lookup ────────────────────────────────────────────────────
+
+export function lookupGlobalOrder(db, actor, { query }) {
+  const denied = authorize(actor, undefined, PLATFORM);
+  if (denied) return [db, denied];
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return [db, ok({ orders: [] })];
+
+  const matchedOrders = (db.orders || []).filter((o) => {
+    return (
+      o.id.toLowerCase().includes(q) ||
+      o.token.toLowerCase().includes(q) ||
+      (o.customer?.phone && o.customer.phone.includes(q)) ||
+      (o.customer?.name && o.customer.name.toLowerCase().includes(q))
+    );
+  }).slice(0, 20);
+
+  const enriched = matchedOrders.map((o) => {
+    const tenant = (db.tenants || []).find((t) => t.id === o.tenantId);
+    return {
+      ...o,
+      tenant: tenant ? { id: tenant.id, name: tenant.name, slug: tenant.slug, phone: tenant.phone, whatsapp: tenant.whatsapp } : null,
+    };
+  });
+
+  return [db, ok({ orders: enriched })];
+}
+
+// ── Subscriptions & Billing Ledger ────────────────────────────────────────────────────
+
+export function recordManualSubscription(db, actor, { tenantId, plan, cycle, amount, reference, paymentMethod, note }, now) {
+  const denied = authorize(actor, undefined, BILLING_ROLES);
+  if (denied) return [db, denied];
+
+  const tenant = (db.tenants || []).find((t) => t.id === tenantId);
+  if (!tenant) return [db, fail('NOT_FOUND', 'Restaurant tenant not found.')];
+
+  const durationDays = cycle === 'yearly' ? 365 : cycle === 'half_yearly' ? 180 : 30;
+  const renewsAt = new Date(now + durationDays * 86400000).toISOString();
+
+  const invoice = {
+    id: uid('inv-'),
+    tenantId,
+    plan: plan || 'growth',
+    cycle: cycle || 'monthly',
+    amount: Number(amount) || 0,
+    reference: String(reference || '').trim() || `MAN-${Date.now()}`,
+    paymentMethod: paymentMethod || 'bank_transfer',
+    status: 'paid',
+    recordedBy: actor.name || actor.email,
+    note: note || '',
+    createdAt: now,
+  };
+
+  const updatedTenants = (db.tenants || []).map((t) => {
+    if (t.id === tenantId) {
+      return {
+        ...t,
+        plan: plan || t.plan,
+        subscriptionStatus: 'active',
+        subscriptionRenewsAt: renewsAt,
+      };
+    }
+    return t;
+  });
+
+  return [
+    {
+      ...db,
+      tenants: updatedTenants,
+      invoices: [invoice, ...(db.invoices || [])],
+    },
+    ok({ invoice, renewsAt }),
+  ];
+}
+
+export function listTenantInvoices(db, actor, { tenantId }) {
+  const denied = authorize(actor, tenantId, PLATFORM);
+  if (denied) return [db, denied];
+
+  const invoices = (db.invoices || []).filter((inv) => !tenantId || inv.tenantId === tenantId);
+  return [db, ok({ invoices })];
+}
+

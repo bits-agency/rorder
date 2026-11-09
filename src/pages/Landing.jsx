@@ -75,11 +75,10 @@ export default function Landing() {
             <a href="#how">How it works</a>
             <a href="#features">Features</a>
             <Link to="/pricing">Pricing</Link>
-            <Link to="/restaurants">Restaurants</Link>
             <a href="#faq">FAQ</a>
           </nav>
           <div className="mk-nav-cta">
-            <a href="#how" className="btn btn-outline btn-sm">How it works</a>
+            <Link to="/staff/login" style={{ color: 'var(--ink-2)', fontWeight: 600, fontSize: '0.92rem', padding: '6px 12px' }}>Sign in</Link>
             <Link to="/signup" className="btn btn-primary btn-sm">Start free pilot</Link>
           </div>
         </div>
@@ -491,12 +490,12 @@ export default function Landing() {
             </div>
 
             <div>
-              <b style={{ color: '#fff', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Locations & Hubs</b>
+              <b style={{ color: '#fff', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Solutions & Architecture</b>
               <div style={{ display: 'grid', gap: 8, fontSize: '0.82rem' }}>
-                <Link to="/restaurants">Restaurants in Lagos</Link>
-                <Link to="/restaurants">Restaurants in Abuja</Link>
-                <Link to="/restaurants">Restaurants in Dutse & North</Link>
-                <Link to="/restaurants">Directory of spots</Link>
+                <a href="#features">Custom Subdomains & SSL</a>
+                <a href="#features">Thermal Receipt Printing</a>
+                <Link to="/pricing">0% Commission Model</Link>
+                <a href="#how">Direct WhatsApp Integration</a>
               </div>
             </div>
 

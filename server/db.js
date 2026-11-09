@@ -12,11 +12,13 @@ if (!existsSync(dataDir)) {
 const dbPath = join(dataDir, 'rorder.sqlite');
 export const db = new DatabaseSync(dbPath);
 
+// Set busy timeout immediately so concurrent connections wait for locks to clear
+db.exec('PRAGMA busy_timeout = 5000;');
+
 // Enable WAL mode and foreign keys for high concurrent performance and data integrity
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
-  PRAGMA busy_timeout = 5000;
 
   CREATE TABLE IF NOT EXISTS tenants (
     id TEXT PRIMARY KEY,
@@ -287,3 +289,9 @@ db.exec(`
     FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
   );
 `);
+
+try { db.exec('ALTER TABLE tenant_invoices ADD COLUMN cycle TEXT'); } catch {}
+try { db.exec('ALTER TABLE tenant_invoices ADD COLUMN payment_method TEXT'); } catch {}
+try { db.exec('ALTER TABLE tenant_invoices ADD COLUMN recorded_by TEXT'); } catch {}
+try { db.exec('ALTER TABLE tenant_invoices ADD COLUMN note TEXT'); } catch {}
+

@@ -4,9 +4,14 @@ import { ArrowLeft, Lock } from 'lucide-react';
 import { useMutation, useSession } from '../api/react';
 import { DEMO_MODE } from '../config';
 import { DEMO_STAFF } from '../data/tenants';
+import { isPlatformStaff } from '../data/platformRoles';
 import { useDocumentMeta, useNoIndex } from '../utils/hooks';
 
-const home = (session) => (session.role === 'platform_admin' ? '/platform' : `/staff/${session.tenantSlug}/orders`);
+const home = (session) => {
+  if (isPlatformStaff(session.role) || session.role === 'platform_admin') return '/platform';
+  if (session.role === 'kitchen') return `/staff/${session.tenantSlug}/kds`;
+  return `/staff/${session.tenantSlug}/orders`;
+};
 
 export default function StaffLogin() {
   const session = useSession();
@@ -16,16 +21,16 @@ export default function StaffLogin() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  useDocumentMeta('Restaurant sign in · rorder');
+  useDocumentMeta('Sign in · rorder');
   useNoIndex();
 
-  const target = (s) => (location.state?.from && s.role !== 'platform_admin' ? location.state.from : home(s));
+  const target = (s) => (location.state?.from && !isPlatformStaff(s.role) && s.role !== 'platform_admin' ? location.state.from : home(s));
   if (session) return <Navigate to={target(session)} replace />;
 
   const submit = async (e) => {
     e.preventDefault();
     setError('');
-    const result = await login({ email, password });
+    const result = await login({ email: email.trim(), password });
     if (result.ok) navigate(target(result.session), { replace: true });
     else setError(result.error);
   };
@@ -41,8 +46,8 @@ export default function StaffLogin() {
             <img src="/rorder-logo.png" alt="rorder" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover' }} />
             <span className="avatar"><Lock size={18} /></span>
           </div>
-          <h1>Staff sign in</h1>
-          <p className="muted" style={{ marginTop: 6 }}>Sign in to manage your restaurant orders, kitchen screen, and menu.</p>
+          <h1>Sign in to your restaurant</h1>
+          <p className="muted" style={{ marginTop: 6 }}>Sign in to manage your orders, kitchen display, and menu.</p>
         </div>
         <label className="field">
           <span>Email</span>
