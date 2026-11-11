@@ -170,9 +170,14 @@ export default function Tracker() {
         <div className="totals">
           <div><span>Subtotal</span><span>{formatNaira(order.subtotal)}</span></div>
           <div><span>VAT</span><span>{formatNaira(order.vat)}</span></div>
-          <div><span>Delivery{order.zone ? ` (${order.zone.name})` : ''}</span><span>{order.deliveryFee ? formatNaira(order.deliveryFee) : 'Free'}</span></div>
+          <div><span>Delivery{order.zone ? ` (${order.zone.name})` : ''}</span><span>{order.deliveryMode === 'pay_rider' ? 'Pay rider on arrival' : order.deliveryFee ? formatNaira(order.deliveryFee) : 'Free'}</span></div>
           <div className="grand"><span>Total</span><span>{formatNaira(order.total)}</span></div>
         </div>
+        {order.deliveryMode === 'pay_rider' && (
+          <div className="banner banner-warn" style={{ margin: 0, fontSize: '0.82rem' }}>
+            🚴 <b>Pay Bikeman on Arrival:</b> Delivery fare is not included in this bill. Pay the dispatch rider directly when they arrive.
+          </div>
+        )}
         <p className="print-only tiny">{new Date(order.createdAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })} · {order.customer.name}</p>
       </section>
 

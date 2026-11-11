@@ -238,6 +238,7 @@ function HoursTab({ tenant }) {
 
 function DeliveryTab({ tenant }) {
   const { save, pending, errors } = useSave(tenant);
+  const [deliveryMode, setDeliveryMode] = useState(tenant.deliveryMode || 'zones');
   const [d, setD] = useState({
     deliveryFee: String(tenant.deliveryFee), minOrder: String(tenant.minOrder), etaDelivery: String(tenant.etaDelivery),
     etaPickup: String(tenant.etaPickup), acceptWindowMin: String(tenant.acceptWindowMin),
@@ -249,6 +250,7 @@ function DeliveryTab({ tenant }) {
   const submit = (e) => {
     e.preventDefault();
     save({
+      deliveryMode,
       deliveryFee: num(d.deliveryFee), minOrder: num(d.minOrder), etaDelivery: num(d.etaDelivery), etaPickup: num(d.etaPickup), acceptWindowMin: num(d.acceptWindowMin),
       zones: zones.map((z) => ({ ...z, fee: num(z.fee) })),
     });
@@ -257,25 +259,135 @@ function DeliveryTab({ tenant }) {
   return (
     <form className="card" style={{ display: 'grid', gap: 16, maxWidth: 720 }} onSubmit={submit} noValidate>
       <div>
-        <div className="row"><b>Delivery areas</b>
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => setZones((z) => [...z, { id: '', name: '', fee: '0' }])}><Plus size={14} /> Add area</button></div>
-        <p className="tiny" style={{ margin: '4px 0 10px' }}>Customers choose their area at checkout and pay that area’s fee. Leave empty to charge one flat fee everywhere.</p>
-        {zones.map((z, i) => (
-          <div key={i} className="row-wrap" style={{ flexWrap: 'nowrap', marginBottom: 8 }}>
-            <input className="input" aria-label="Area name" placeholder="e.g. GRA" value={z.name} onChange={(e) => setZones((all) => all.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
-            <input className="input" style={{ width: 120 }} type="number" min="0" aria-label="Area fee" placeholder="₦ fee" value={z.fee} onChange={(e) => setZones((all) => all.map((x, j) => (j === i ? { ...x, fee: e.target.value } : x)))} />
-            <button type="button" className="icon-btn" aria-label={`Remove ${z.name || 'area'}`} onClick={() => setZones((all) => all.filter((_, j) => j !== i))}><Trash2 size={15} /></button>
-          </div>
-        ))}
-        <FieldError errors={errors} name="zones" />
+        <b>Delivery Dispatch & Fee Model</b>
+        <p className="tiny" style={{ margin: '4px 0 10px' }}>
+          Choose how delivery fees are handled for your customer orders.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
+          <label
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+              padding: '12px',
+              borderRadius: '10px',
+              border: `2px solid ${deliveryMode === 'zones' ? 'var(--brand-strong)' : 'var(--line)'}`,
+              background: deliveryMode === 'zones' ? '#f0fdf4' : 'var(--bg-card, #fff)',
+              cursor: 'pointer',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input
+                type="radio"
+                name="deliveryMode"
+                value="zones"
+                checked={deliveryMode === 'zones'}
+                onChange={() => setDeliveryMode('zones')}
+              />
+              <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>🏢 Zones / Flat Fee</span>
+            </div>
+            <span className="tiny muted" style={{ paddingLeft: 24 }}>
+              Restaurant charges & collects delivery fee on customer's bill.
+            </span>
+          </label>
+
+          <label
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+              padding: '12px',
+              borderRadius: '10px',
+              border: `2px solid ${deliveryMode === 'pay_rider' ? 'var(--brand-strong)' : 'var(--line)'}`,
+              background: deliveryMode === 'pay_rider' ? '#f0fdf4' : 'var(--bg-card, #fff)',
+              cursor: 'pointer',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input
+                type="radio"
+                name="deliveryMode"
+                value="pay_rider"
+                checked={deliveryMode === 'pay_rider'}
+                onChange={() => setDeliveryMode('pay_rider')}
+              />
+              <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>🚴 Pay Bikeman on Arrival</span>
+            </div>
+            <span className="tiny muted" style={{ paddingLeft: 24 }}>
+              Delivery is ₦0 on food bill. Customer pays dispatch rider directly upon arrival.
+            </span>
+          </label>
+
+          <label
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+              padding: '12px',
+              borderRadius: '10px',
+              border: `2px solid ${deliveryMode === 'free' ? 'var(--brand-strong)' : 'var(--line)'}`,
+              background: deliveryMode === 'free' ? '#f0fdf4' : 'var(--bg-card, #fff)',
+              cursor: 'pointer',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input
+                type="radio"
+                name="deliveryMode"
+                value="free"
+                checked={deliveryMode === 'free'}
+                onChange={() => setDeliveryMode('free')}
+              />
+              <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>🎁 Free Delivery</span>
+            </div>
+            <span className="tiny muted" style={{ paddingLeft: 24 }}>
+              ₦0 delivery fee for customer (restaurant absorbs delivery cost).
+            </span>
+          </label>
+        </div>
       </div>
 
-      <div className="row-wrap">
-        <label className="field" style={{ flex: 1 }}><span>Flat delivery fee (₦){zones.length > 0 ? ' · used only if no areas' : ''}</span>
-          <input className="input" type="number" min="0" inputMode="numeric" value={d.deliveryFee} onChange={set('deliveryFee')} disabled={zones.length > 0} /><FieldError errors={errors} name="deliveryFee" /></label>
-        <label className="field" style={{ flex: 1 }}><span>Minimum order (₦)</span>
+      {deliveryMode === 'pay_rider' && (
+        <div className="banner banner-ok" style={{ margin: 0, fontSize: '0.85rem' }}>
+          ✓ In <b>Pay Bikeman on Arrival</b> mode, delivery fee is set to ₦0 on the food bill. Dispatchers can send the delivery link to any rider or street bikeman via WhatsApp in 1 click.
+        </div>
+      )}
+
+      {deliveryMode === 'free' && (
+        <div className="banner banner-ok" style={{ margin: 0, fontSize: '0.85rem' }}>
+          ✓ In <b>Free Delivery</b> mode, customers are charged ₦0 delivery fee at checkout.
+        </div>
+      )}
+
+      {deliveryMode === 'zones' && (
+        <>
+          <div>
+            <div className="row"><b>Delivery areas</b>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setZones((z) => [...z, { id: '', name: '', fee: '0' }])}><Plus size={14} /> Add area</button></div>
+            <p className="tiny" style={{ margin: '4px 0 10px' }}>Customers choose their area at checkout and pay that area’s fee. Leave empty to charge one flat fee everywhere.</p>
+            {zones.map((z, i) => (
+              <div key={i} className="row-wrap" style={{ flexWrap: 'nowrap', marginBottom: 8 }}>
+                <input className="input" aria-label="Area name" placeholder="e.g. GRA" value={z.name} onChange={(e) => setZones((all) => all.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+                <input className="input" style={{ width: 120 }} type="number" min="0" aria-label="Area fee" placeholder="₦ fee" value={z.fee} onChange={(e) => setZones((all) => all.map((x, j) => (j === i ? { ...x, fee: e.target.value } : x)))} />
+                <button type="button" className="icon-btn" aria-label={`Remove ${z.name || 'area'}`} onClick={() => setZones((all) => all.filter((_, j) => j !== i))}><Trash2 size={15} /></button>
+              </div>
+            ))}
+            <FieldError errors={errors} name="zones" />
+          </div>
+
+          <div className="row-wrap">
+            <label className="field" style={{ flex: 1 }}><span>Flat delivery fee (₦){zones.length > 0 ? ' · used only if no areas' : ''}</span>
+              <input className="input" type="number" min="0" inputMode="numeric" value={d.deliveryFee} onChange={set('deliveryFee')} disabled={zones.length > 0} /><FieldError errors={errors} name="deliveryFee" /></label>
+            <label className="field" style={{ flex: 1 }}><span>Minimum order (₦)</span>
+              <input className="input" type="number" min="0" inputMode="numeric" value={d.minOrder} onChange={set('minOrder')} /><FieldError errors={errors} name="minOrder" /></label>
+          </div>
+        </>
+      )}
+
+      {deliveryMode !== 'zones' && (
+        <label className="field" style={{ maxWidth: 300 }}><span>Minimum order (₦)</span>
           <input className="input" type="number" min="0" inputMode="numeric" value={d.minOrder} onChange={set('minOrder')} /><FieldError errors={errors} name="minOrder" /></label>
-      </div>
+      )}
       <div className="row-wrap">
         <label className="field" style={{ flex: 1 }}><span>Delivery time (minutes)</span>
           <input className="input" type="number" min="5" inputMode="numeric" value={d.etaDelivery} onChange={set('etaDelivery')} /><FieldError errors={errors} name="etaDelivery" /></label>

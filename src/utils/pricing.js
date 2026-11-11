@@ -9,10 +9,11 @@ export function lineUnitPrice(item, selectedModifiers) {
 }
 
 // Delivery fee comes from the chosen zone when the restaurant defines zones, otherwise
-// from its flat fee. Pickup is always free.
+// from its flat fee. If deliveryMode is 'free' or 'pay_rider', fee is 0 on the food bill. Pickup is always free.
 export function deliveryFeeFor(tenant, orderType, zoneId) {
   if (orderType !== 'delivery') return 0;
-  if (tenant.zones.length === 0) return tenant.deliveryFee;
+  if (tenant.deliveryMode === 'free' || tenant.deliveryMode === 'pay_rider') return 0;
+  if (!tenant.zones || tenant.zones.length === 0) return tenant.deliveryFee || 0;
   return tenant.zones.find((z) => z.id === zoneId)?.fee ?? 0;
 }
 

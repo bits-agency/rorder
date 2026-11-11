@@ -44,6 +44,7 @@ db.exec(`
     eta_delivery INTEGER NOT NULL DEFAULT 35,
     eta_pickup INTEGER NOT NULL DEFAULT 15,
     cod_cap INTEGER NOT NULL DEFAULT 100000,
+    delivery_mode TEXT NOT NULL DEFAULT 'zones',
     status TEXT NOT NULL DEFAULT 'active',
     trial_ends_at TEXT,
     paystack_public_key TEXT,
@@ -271,6 +272,8 @@ try { db.exec("ALTER TABLE tenants ADD COLUMN plan TEXT NOT NULL DEFAULT 'pilot'
 try { db.exec("ALTER TABLE tenants ADD COLUMN subscription_status TEXT NOT NULL DEFAULT 'active'"); } catch {}
 try { db.exec("ALTER TABLE tenants ADD COLUMN subscription_renews_at TEXT"); } catch {}
 try { db.exec("ALTER TABLE items ADD COLUMN prep_type TEXT NOT NULL DEFAULT 'ready_to_serve'"); } catch {}
+try { db.exec("ALTER TABLE tenants ADD COLUMN delivery_mode TEXT NOT NULL DEFAULT 'zones'"); } catch {}
+try { db.exec("ALTER TABLE orders ADD COLUMN delivery_mode TEXT NOT NULL DEFAULT 'zones'"); } catch {}
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS tenant_invoices (

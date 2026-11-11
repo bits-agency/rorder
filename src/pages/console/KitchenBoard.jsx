@@ -150,7 +150,7 @@ export default function KitchenBoard() {
 
 function OrderCard({ order, tenant, role, now, onAction, onReason, onResolveTransfer, onOpen }) {
   const activeRiders = tenant.riders.filter((r) => r.active);
-  const [riderId, setRiderId] = useState(activeRiders[0]?.id ?? '');
+  const [riderId, setRiderId] = useState(activeRiders[0]?.id ?? 'external');
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -163,7 +163,10 @@ function OrderCard({ order, tenant, role, now, onAction, onReason, onResolveTran
   const owesCash = order.payment.method === 'cash' && order.payment.status === 'unpaid';
 
   const riderLink = order.delivery ? `${window.location.origin}/rider/${order.delivery.token}` : '';
-  const riderMessage = `New delivery from ${tenant.name} (${order.id}). Open: ${riderLink}`;
+  const isPayRider = order.deliveryMode === 'pay_rider';
+  const riderMessage = isPayRider
+    ? `New delivery from ${tenant.name} (${order.id}). *Collect delivery fare directly from customer*. Open: ${riderLink}`
+    : `New delivery from ${tenant.name} (${order.id}). Open: ${riderLink}`;
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(riderLink);
@@ -231,16 +234,16 @@ function OrderCard({ order, tenant, role, now, onAction, onReason, onResolveTran
       )}
 
       {order.status === 'ready' && order.orderType === 'delivery' && canDo('dispatch') && (
-        activeRiders.length === 0 ? (
-          <p className="tiny">No active riders. <Link to={`/staff/${tenant.slug}/riders`} style={{ color: 'var(--brand-strong)', fontWeight: 600 }}>Add a rider</Link></p>
-        ) : (
-          <label className="field">
-            <span>Rider</span>
-            <select className="select" value={riderId} onChange={(e) => setRiderId(e.target.value)}>
-              {activeRiders.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </select>
-          </label>
-        )
+        <label className="field">
+          <span>Rider</span>
+          <select className="select" value={riderId} onChange={(e) => setRiderId(e.target.value)}>
+            {activeRiders.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            <option value="external">🏍️ Any Bikeman (WhatsApp Link)</option>
+          </select>
+          {activeRiders.length === 0 && (
+            <span className="tiny muted">No saved riders. Dispatch to any bikeman via WhatsApp or <Link to={`/staff/${tenant.slug}/riders`} style={{ color: 'var(--brand-strong)', fontWeight: 600 }}>add riders</Link>.</span>
+          )}
+        </label>
       )}
 
       {order.delivery && order.status === 'out_for_delivery' && (
@@ -248,9 +251,15 @@ function OrderCard({ order, tenant, role, now, onAction, onReason, onResolveTran
           <div><Bike size={13} style={{ verticalAlign: -2 }} /> <b>{order.delivery.riderName}</b>{order.delivery.status === 'picked_up' && <span className="chip chip-ok" style={{ marginLeft: 6 }}>Picked up</span>}</div>
           {order.delivery.flag === 'unreachable' && <span className="chip chip-bad">Rider could not reach customer</span>}
           <div className="row-wrap" style={{ marginTop: 6 }}>
-            <a className="btn btn-outline btn-sm" target="_blank" rel="noreferrer" href={`https://wa.me/${waNumber(order.delivery.riderPhone)}?text=${encodeURIComponent(riderMessage)}`}>
-              <MessageCircle size={14} /> Send to rider
-            </a>
+            {order.delivery.riderPhone ? (
+              <a className="btn btn-outline btn-sm" target="_blank" rel="noreferrer" href={`https://wa.me/${waNumber(order.delivery.riderPhone)}?text=${encodeURIComponent(riderMessage)}`}>
+                <MessageCircle size={14} /> Send to rider
+              </a>
+            ) : (
+              <a className="btn btn-outline btn-sm" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(riderMessage)}`}>
+                <MessageCircle size={14} /> WhatsApp link
+              </a>
+            )}
             <button className="btn btn-light btn-sm" onClick={copyLink}><Copy size={14} /> {copied ? 'Copied' : 'Copy link'}</button>
           </div>
         </div>

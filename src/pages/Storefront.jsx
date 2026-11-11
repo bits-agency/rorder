@@ -101,7 +101,7 @@ export default function Storefront() {
     if (!PHONE_PATTERN.test(form.phone.trim())) next.phone = 'Enter a valid phone number.';
     if (form.orderType === 'delivery') {
       if (form.address.trim().length < 5) next.address = 'Enter your delivery address.';
-      if (tenant.zones.length > 0 && !zoneId) next.zoneId = 'Choose your delivery area.';
+      if (tenant.zones.length > 0 && !zoneId && tenant.deliveryMode !== 'pay_rider' && tenant.deliveryMode !== 'free') next.zoneId = 'Choose your delivery area.';
     }
     setErrors(next);
     if (Object.keys(next).length) return;
@@ -151,7 +151,12 @@ export default function Storefront() {
           {errors.phone && <span className="error-text">{errors.phone}</span>}</label>
         {form.orderType === 'delivery' ? (
           <>
-            {tenant.zones.length > 0 && (
+            {tenant.deliveryMode === 'pay_rider' && (
+              <div className="banner banner-warn" style={{ margin: '0 0 10px', fontSize: '0.82rem' }}>
+                🚴 <b>Pay Bikeman on Arrival:</b> Delivery fare is separate and not charged on this food bill. You will pay your dispatch rider directly when they arrive.
+              </div>
+            )}
+            {tenant.zones.length > 0 && tenant.deliveryMode !== 'pay_rider' && tenant.deliveryMode !== 'free' && (
               <label className="field"><span>Delivery area</span>
                 <select className="select" value={zoneId} onChange={setField('zoneId')} aria-invalid={!!errors.zoneId}>
                   <option value="">Choose your area</option>
@@ -243,7 +248,7 @@ export default function Storefront() {
         <div className="totals">
           <div><span>Subtotal</span><span>{formatNaira(totals.subtotal)}</span></div>
           <div><span>VAT ({(tenant.vatRate * 100).toFixed(1)}%)</span><span>{formatNaira(totals.vat)}</span></div>
-          <div><span>Delivery</span><span>{form.orderType === 'delivery' && tenant.zones.length > 0 && !zoneId ? 'Choose area' : totals.deliveryFee ? formatNaira(totals.deliveryFee) : 'Free'}</span></div>
+          <div><span>Delivery</span><span>{form.orderType === 'delivery' ? (tenant.deliveryMode === 'pay_rider' ? 'Pay rider on arrival' : tenant.zones.length > 0 && !zoneId ? 'Choose area' : totals.deliveryFee ? formatNaira(totals.deliveryFee) : 'Free') : 'Free'}</span></div>
           <div className="grand"><span>Total</span><span>{formatNaira(totals.total)}</span></div>
         </div>
         {!status.open && <p className="banner banner-warn" style={{ margin: 0 }}>{status.message} You can still browse the menu.</p>}

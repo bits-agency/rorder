@@ -92,8 +92,28 @@ function Job({ job, act, pending, token }) {
           </div>
         )}
 
-        {/* Cash Notice */}
-        {owesCash ? (
+        {/* Cash & Delivery Fare Notice */}
+        {job.deliveryMode === 'pay_rider' ? (
+          <div
+            className="banner banner-warn"
+            style={{
+              margin: 0,
+              padding: '10px 12px',
+              fontSize: '0.88rem',
+              display: 'grid',
+              gap: 4,
+              borderLeft: '4px solid #f59e0b',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <b>🚴 Pay Bikeman on Arrival</b>
+              {owesCash && <span>Food: <b>{formatNaira(job.collectCash)}</b></span>}
+            </div>
+            <span style={{ fontSize: '0.82rem' }}>
+              Collect your delivery fare directly from customer. {owesCash ? `Also collect ${formatNaira(job.collectCash)} cash for food.` : 'Food bill is already paid online.'}
+            </span>
+          </div>
+        ) : owesCash ? (
           <div
             className="banner banner-warn"
             style={{

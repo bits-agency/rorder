@@ -77,6 +77,7 @@ export function getTenantBySlug(slug) {
       etaDelivery: t.eta_delivery,
       etaPickup: t.eta_pickup,
       codCap: t.cod_cap,
+      deliveryMode: t.delivery_mode || 'zones',
       status: t.status,
       bankTransferEnabled: !!(bank && bank.account_number),
       zones,
@@ -121,6 +122,8 @@ export function getTenantAdmin(actor, { tenantId }) {
   const bank = db.prepare('SELECT bank_name as bankName, account_name as accountName, account_number as accountNumber FROM tenant_bank WHERE tenant_id = ?').get(t.id) || { bankName: '', accountName: '', accountNumber: '' };
   const categories = db.prepare('SELECT id, name FROM categories WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
   const blocked = db.prepare('SELECT phone FROM blocked_phones WHERE tenant_id = ?').all(t.id).map((b) => b.phone);
+  const orderCount = db.prepare('SELECT count(*) as count FROM orders WHERE tenant_id = ?').get(t.id)?.count || 0;
+  const isCapReached = (t.plan === 'free' || t.plan === 'pilot') && orderCount >= 25;
 
   return ok({
     tenant: {
@@ -147,6 +150,7 @@ export function getTenantAdmin(actor, { tenantId }) {
       etaDelivery: t.eta_delivery,
       etaPickup: t.eta_pickup,
       codCap: t.cod_cap,
+      deliveryMode: t.delivery_mode || 'zones',
       status: t.status,
       trialEndsAt: t.trial_ends_at,
       zones,
@@ -177,7 +181,7 @@ export function updateTenant(actor, { tenantId, patch }) {
   const allowed = [
     'name', 'city', 'tagline', 'heroHeadline', 'address', 'phone', 'whatsapp',
     'brandColor', 'logo', 'heroImage', 'acceptingOrders', 'closedOn',
-    'acceptWindowMin', 'deliveryFee', 'vatRate', 'minOrder', 'etaDelivery',
+    'acceptWindowMin', 'deliveryFee', 'deliveryMode', 'vatRate', 'minOrder', 'etaDelivery',
     'etaPickup', 'codCap', 'instagram', 'tiktok', 'story', 'googleMapsUrl', 'customDomain'
   ];
 
@@ -191,6 +195,7 @@ export function updateTenant(actor, { tenantId, patch }) {
     closedOn: 'closed_on',
     acceptWindowMin: 'accept_window_min',
     deliveryFee: 'delivery_fee',
+    deliveryMode: 'delivery_mode',
     vatRate: 'vat_rate',
     minOrder: 'min_order',
     etaDelivery: 'eta_delivery',
@@ -523,8 +528,11 @@ export function placeOrder({ tenantId, draft }) {
   // Zone & delivery fee
   let deliveryFee = 0;
   let zoneName = null;
+  const tenantDeliveryMode = tenant.delivery_mode || 'zones';
   if (draft.orderType === 'delivery') {
-    if (draft.zoneId) {
+    if (tenantDeliveryMode === 'free' || tenantDeliveryMode === 'pay_rider') {
+      deliveryFee = 0;
+    } else if (draft.zoneId) {
       const zone = db.prepare('SELECT * FROM delivery_zones WHERE id = ? AND tenant_id = ?').get(draft.zoneId, tenantId);
       if (zone) {
         deliveryFee = zone.fee;
@@ -547,16 +555,16 @@ export function placeOrder({ tenantId, draft }) {
 
   db.prepare(`
     INSERT INTO orders (
-      id, tenant_id, token, status, order_type, customer_name, customer_phone, address, landmark,
+      id, tenant_id, token, status, order_type, delivery_mode, customer_name, customer_phone, address, landmark,
       zone_id, zone_name, payment_method, payment_status, payment_note, eta_minutes, subtotal, vat,
       delivery_fee, total, note, created_at
     ) VALUES (
-      ?, ?, ?, 'placed', ?, ?, ?, ?, ?,
+      ?, ?, ?, 'placed', ?, ?, ?, ?, ?, ?,
       ?, ?, ?, 'unpaid', ?, ?, ?, ?,
       ?, ?, ?, ?
     )
   `).run(
-    orderId, tenantId, token, draft.orderType, draft.customer.name, draft.customer.phone,
+    orderId, tenantId, token, draft.orderType, tenantDeliveryMode, draft.customer.name, draft.customer.phone,
     draft.address || '', draft.landmark || '', draft.zoneId || null, zoneName,
     draft.paymentMethod, draft.paymentNote || null, etaMinutes, subtotal, vat,
     deliveryFee, total, draft.note || '', now
@@ -694,8 +702,20 @@ export function transition(actor, { orderId, action, ctx = {} }) {
     eventNote = `Packed directly (ready-to-serve) by ${actor.name}`;
   } else if (action === 'dispatch') {
     if (o.status !== 'ready') return fail('CONFLICT', 'Order is not ready for delivery.');
-    const rider = db.prepare('SELECT * FROM riders WHERE id = ? AND tenant_id = ? AND active = 1').get(ctx.riderId, o.tenant_id);
-    if (!rider) return fail('VALIDATION', 'Please pick an active rider.');
+    let riderId = ctx.riderId;
+    let riderName = ctx.riderName;
+    let riderPhone = ctx.riderPhone;
+
+    if (riderId && riderId !== 'external') {
+      const rider = db.prepare('SELECT * FROM riders WHERE id = ? AND tenant_id = ? AND active = 1').get(riderId, o.tenant_id);
+      if (!rider) return fail('VALIDATION', 'Please pick an active rider.');
+      riderName = rider.name;
+      riderPhone = rider.phone;
+    } else {
+      riderId = 'external';
+      riderName = riderName || 'Dispatch Rider';
+      riderPhone = riderPhone || '';
+    }
 
     nextStatus = 'out_for_delivery';
     const deliveryToken = randomUUID();
@@ -703,8 +723,8 @@ export function transition(actor, { orderId, action, ctx = {} }) {
       INSERT INTO deliveries (order_id, token, rider_id, rider_name, rider_phone, status)
       VALUES (?, ?, ?, ?, ?, 'dispatched')
       ON CONFLICT(order_id) DO UPDATE SET token = excluded.token, rider_id = excluded.rider_id, rider_name = excluded.rider_name, rider_phone = excluded.rider_phone, status = 'dispatched', flag = null
-    `).run(o.id, deliveryToken, rider.id, rider.name, rider.phone);
-    eventNote = `Dispatched with ${rider.name}`;
+    `).run(o.id, deliveryToken, riderId, riderName, riderPhone);
+    eventNote = `Dispatched with ${riderName}`;
   } else if (action === 'collected') {
     if (o.status !== 'ready' && o.status !== 'preparing') return fail('CONFLICT', 'Order not ready.');
     nextStatus = 'collected';
@@ -818,6 +838,10 @@ export function getRiderJob(token) {
       collectCash,
       itemCount,
       restaurant: t,
+      deliveryMode: o.delivery_mode || 'zones',
+      orderTotal: o.total,
+      paymentMethod: o.payment_method,
+      paymentStatus: o.payment_status,
     },
   });
 }
@@ -870,6 +894,7 @@ function formatOrder(o) {
     token: o.token,
     status: o.status,
     orderType: o.order_type,
+    deliveryMode: o.delivery_mode || 'zones',
     customer: { name: o.customer_name, phone: o.customer_phone },
     address: o.address,
     landmark: o.landmark,
