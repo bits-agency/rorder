@@ -1,0 +1,250 @@
+import nodemailer from 'nodemailer';
+import { db } from './db.js';
+
+// Configuration from environment variables with sensible defaults
+const SMTP_CONFIG = {
+  host: process.env.SMTP_HOST || '',
+  port: Number(process.env.SMTP_PORT) || 587,
+  secure: process.env.SMTP_SECURE === 'true' || Number(process.env.SMTP_PORT) === 465,
+  auth: process.env.SMTP_USER ? {
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS || '',
+  } : null,
+};
+
+const FROM_ADDRESS = process.env.EMAIL_FROM || 'rorder by BAMIETECH <notifications@rorder.shop>';
+
+// Cache transporter or null
+let transporter = null;
+if (SMTP_CONFIG.host && SMTP_CONFIG.auth?.user) {
+  try {
+    transporter = nodemailer.createTransport({
+      host: SMTP_CONFIG.host,
+      port: SMTP_CONFIG.port,
+      secure: SMTP_CONFIG.secure,
+      auth: SMTP_CONFIG.auth,
+      tls: { rejectUnauthorized: false },
+    });
+  } catch (err) {
+    console.error('[Email] Failed to initialize SMTP transporter:', err);
+  }
+}
+
+/**
+ * Log email dispatch in SQLite database
+ */
+function logEmail({ recipient, subject, template, status, error = null }) {
+  try {
+    const id = `em-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    db.prepare(`
+      INSERT INTO email_logs (id, recipient, subject, template, status, error, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(id, recipient, subject, template, status, error, Date.now());
+    return id;
+  } catch (err) {
+    console.error('[Email] Failed to log email to database:', err);
+    return null;
+  }
+}
+
+/**
+ * Core send helper
+ */
+export async function sendEmail({ to, subject, html, text, template = 'general' }) {
+  if (!to) throw new Error('Recipient email is required.');
+
+  // If no SMTP configured, log in dev mode and record in database
+  if (!transporter) {
+    const logId = logEmail({
+      recipient: to,
+      subject,
+      template,
+      status: 'logged',
+      error: 'SMTP not configured in environment (logged to dev outbox)',
+    });
+    console.log(`[Email DEV OUTBOX] [${template}] to: ${to} | subject: "${subject}" | logId: ${logId}`);
+    return { ok: true, status: 'logged', logId, note: 'SMTP not configured; saved to system log.' };
+  }
+
+  try {
+    const info = await transporter.sendMail({
+      from: FROM_ADDRESS,
+      to,
+      subject,
+      text: text || subject,
+      html,
+    });
+    const logId = logEmail({
+      recipient: to,
+      subject,
+      template,
+      status: 'sent',
+    });
+    return { ok: true, status: 'sent', messageId: info.messageId, logId };
+  } catch (err) {
+    const errMsg = err.message || String(err);
+    const logId = logEmail({
+      recipient: to,
+      subject,
+      template,
+      status: 'failed',
+      error: errMsg,
+    });
+    console.error(`[Email Error] Failed sending to ${to}:`, errMsg);
+    return { ok: false, status: 'failed', error: errMsg, logId };
+  }
+}
+
+/**
+ * HTML Email Shell Wrapper
+ */
+function emailShell(contentHtml) {
+  return `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #faf9f6; margin: 0; padding: 24px; color: #1c1917; }
+    .container { max-width: 580px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e7e5e4; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.03); }
+    .header { background: #1c1917; padding: 28px 32px; text-align: center; }
+    .brand { color: #f97316; font-size: 22px; font-weight: 800; letter-spacing: -0.5px; text-decoration: none; }
+    .content { padding: 32px; font-size: 15px; line-height: 1.6; color: #44403c; }
+    .btn { display: inline-block; background-color: #f97316; color: #ffffff !important; font-weight: 700; font-size: 15px; padding: 12px 28px; border-radius: 999px; text-decoration: none; margin: 20px 0; }
+    .card { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 18px 20px; margin: 20px 0; }
+    .card b { color: #c2410c; }
+    .step-list { margin: 16px 0; padding-left: 20px; }
+    .step-list li { margin-bottom: 10px; }
+    .footer { padding: 24px 32px; background: #f5f5f4; font-size: 12px; color: #78716c; text-align: center; border-top: 1px solid #e7e5e4; }
+    .footer a { color: #78716c; text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <a href="https://rorder.shop" class="brand">rorder <span style="color:#ffffff;font-size:14px;font-weight:400;margin-left:6px;">by BAMIETECH</span></a>
+    </div>
+    <div class="content">
+      ${contentHtml}
+    </div>
+    <div class="footer">
+      <p>rorder SaaS by BAMIETECH · Built for restaurants across Nigeria</p>
+      <p>Need support? WhatsApp our operations team at <a href="https://wa.me/2348145502211">+234 814 550 2211</a></p>
+    </div>
+  </div>
+</body>
+</html>
+  `.trim();
+}
+
+/**
+ * 1. Welcome Email
+ */
+export async function sendWelcomeEmail({ to, ownerName, restaurantName, slug, tempPassword }) {
+  const storeUrl = `https://rorder.shop/r/${slug}`;
+  const loginUrl = `https://rorder.shop/staff/login`;
+
+  const html = emailShell(`
+    <h2 style="color:#1c1917;margin-top:0;">Welcome to rorder, ${ownerName || 'Partner'}! 🎉</h2>
+    <p>Your restaurant <b>${restaurantName}</b> is successfully registered. You now have your own direct ordering storefront and a real-time kitchen console.</p>
+
+    <div class="card">
+      <div style="margin-bottom:8px;"><b>Store Link:</b> <a href="${storeUrl}">${storeUrl}</a></div>
+      <div style="margin-bottom:8px;"><b>Staff Portal:</b> <a href="${loginUrl}">${loginUrl}</a></div>
+      <div style="margin-bottom:8px;"><b>Login Email:</b> ${to}</div>
+      ${tempPassword ? `<div><b>Temporary Password:</b> <code style="background:#fff;padding:2px 6px;border-radius:4px;border:1px solid #fed7aa;">${tempPassword}</code></div>` : ''}
+    </div>
+
+    <div style="text-align:center;">
+      <a href="${loginUrl}" class="btn">Open Your Staff Console</a>
+    </div>
+
+    <h3 style="color:#1c1917;margin-bottom:8px;">3 Steps to Start Taking Orders:</h3>
+    <ol class="step-list">
+      <li><b>Add your Bank Details:</b> Go to <i>Settings</i> and enter your Nigerian bank account number so customers can transfer money directly to you with 0% fee.</li>
+      <li><b>Set your Delivery Zones:</b> Specify the areas in your city you deliver to and their fees.</li>
+      <li><b>Add your Menu Items:</b> Upload your dishes and set prices in ₦.</li>
+    </ol>
+    <p>Your account starts with the <b>Free Pilot (first 25 orders 100% free)</b>. Enjoy taking orders without WhatsApp chaos!</p>
+  `);
+
+  return sendEmail({
+    to,
+    subject: `Welcome to rorder — ${restaurantName} is live!`,
+    html,
+    text: `Welcome to rorder! Your restaurant ${restaurantName} is registered. Store link: ${storeUrl}. Sign in at ${loginUrl}.`,
+    template: 'welcome',
+  });
+}
+
+/**
+ * 2. Password Reset Email
+ */
+export async function sendPasswordResetEmail({ to, name, resetLink }) {
+  const html = emailShell(`
+    <h2 style="color:#1c1917;margin-top:0;">Password Reset Request</h2>
+    <p>Hi ${name || 'there'},</p>
+    <p>We received a request to reset the password for your rorder staff account (<b>${to}</b>).</p>
+
+    <div style="text-align:center;margin:28px 0;">
+      <a href="${resetLink}" class="btn">Reset My Password</a>
+    </div>
+
+    <p style="font-size:13px;color:#78716c;">This link is secure and valid for <b>1 hour</b>. If you did not make this request, you can safely ignore this email.</p>
+    <p style="font-size:12px;color:#a8a29e;word-break:break-all;">Direct link: <a href="${resetLink}">${resetLink}</a></p>
+  `);
+
+  return sendEmail({
+    to,
+    subject: `Reset your rorder password`,
+    html,
+    text: `Reset your rorder password by visiting: ${resetLink}. Valid for 1 hour.`,
+    template: 'password_reset',
+  });
+}
+
+/**
+ * 3. Diagnostic Test Email
+ */
+export async function sendTestEmail({ to }) {
+  const nowStr = new Date().toLocaleString('en-GB', { timeZone: 'Africa/Lagos' });
+  const html = emailShell(`
+    <h2 style="color:#1c1917;margin-top:0;">SMTP Delivery Test: Success! ✅</h2>
+    <p>This is a diagnostic test email dispatched from your <b>rorder by BAMIETECH</b> platform administration system.</p>
+
+    <div class="card">
+      <div style="margin-bottom:6px;"><b>Recipient:</b> ${to}</div>
+      <div style="margin-bottom:6px;"><b>Timestamp (WAT):</b> ${nowStr}</div>
+      <div style="margin-bottom:6px;"><b>SMTP Host:</b> ${SMTP_CONFIG.host || 'Local Dev / Fallback Mock'}</div>
+      <div><b>Status:</b> All systems operational</div>
+    </div>
+
+    <p>Your transactional email infrastructure is properly configured to deliver welcome emails, password resets, and critical alerts to restaurant partners.</p>
+  `);
+
+  return sendEmail({
+    to,
+    subject: `rorder SMTP Test — Delivery Verified (${nowStr})`,
+    html,
+    text: `rorder SMTP Test: Outgoing transactional email is operating normally at ${nowStr}.`,
+    template: 'test',
+  });
+}
+
+/**
+ * Retrieve recent email logs for superadmin inspection
+ */
+export function listEmailLogs(limit = 50) {
+  try {
+    return db.prepare(`
+      SELECT id, recipient, subject, template, status, error, created_at as createdAt
+      FROM email_logs
+      ORDER BY created_at DESC
+      LIMIT ?
+    `).all(limit);
+  } catch (err) {
+    console.error('[Email] Failed to fetch email logs:', err);
+    return [];
+  }
+}

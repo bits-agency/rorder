@@ -14,11 +14,11 @@ export default function GoLive({ tenant }) {
 
   const steps = [
     { done: sellable > 0, required: true, label: 'Add at least one dish to your menu', to: `${base}/menu` },
-    { done: tenant.address.trim().length >= 5, required: true, label: 'Add your restaurant address', to: `${base}/settings` },
-    { done: tenant.zones.length > 0, required: false, label: 'Set delivery areas and fees (or use one flat fee)', to: `${base}/settings` },
-    { done: tenant.riders.length > 0, required: false, label: 'Add a rider if you deliver', to: `${base}/riders` },
-    { done: !!tenant.bank.accountNumber, required: false, label: 'Add bank details so customers can pay by transfer', to: `${base}/settings` },
-    { done: !!tenant.logo, required: false, label: 'Upload your logo', to: `${base}/settings` },
+    { done: (tenant.address || '').trim().length >= 5, required: true, label: 'Add your restaurant address', to: `${base}/settings` },
+    { done: !!tenant.bank?.accountNumber, required: true, label: 'Add bank details so customers can pay directly by transfer (0% fee)', to: `${base}/settings` },
+    { done: (tenant.zones || []).length > 0, required: false, label: 'Set delivery areas and fees (or use one flat fee)', to: `${base}/settings` },
+    { done: (tenant.riders || []).length > 0, required: false, label: 'Add a rider if you deliver', to: `${base}/riders` },
+    { done: !!tenant.logo, required: false, label: 'Upload your restaurant logo', to: `${base}/settings` },
   ];
   const ready = steps.filter((s) => s.required).every((s) => s.done);
   const complete = steps.every((s) => s.done);

@@ -25,5 +25,5 @@ export const ENDPOINTS = {
 export const READ_ENDPOINTS = new Set([
   'getTenantBySlug', 'listPublicTenants', 'getTenantAdmin', 'getMenu', 'getMenuAdmin', 'getOrderByToken',
   'listOrders', 'getOrdersByTokens', 'getRiderJob', 'checkPhone', 'listTeam', 'listLeads', 'listTenantStats',
-  'listPlatformStaff', 'lookupGlobalOrder', 'listTenantInvoices', 'getReport', 'getSession', 'getBillingInfo', 'getRiderReconciliation',
+  'listPlatformStaff', 'lookupGlobalOrder', 'listTenantInvoices', 'listEmailLogs', 'getReport', 'getSession', 'getBillingInfo', 'getRiderReconciliation',
 ]);

@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  CreditCard, ExternalLink, LayoutGrid, LogOut, MessageCircle,
-  Phone, Plus, Search, ShieldCheck, Trash2, Users
+  AlertCircle, CheckCircle2, CreditCard, ExternalLink, LayoutGrid, LogOut, Mail, MessageCircle,
+  Phone, Plus, RefreshCw, Search, Send, ShieldCheck, Trash2, Users
 } from 'lucide-react';
 import AppShell from '../components/AppShell';
 import Modal from '../components/Modal';
@@ -38,6 +38,7 @@ export default function PlatformDashboard() {
   const leads = useQuery('listLeads');
   const invoicesQuery = useQuery('listTenantInvoices', {}, { enabled: canOnboardOrBill(role) });
   const staffQuery = useQuery('listPlatformStaff', {}, { enabled: isSuperAdmin(role) });
+  const emailLogsQuery = useQuery('listEmailLogs', {}, { enabled: activeTab === 'email' });
 
   // Platform Mutations
   const [logout] = useMutation('logout', { silent: true });
@@ -49,6 +50,11 @@ export default function PlatformDashboard() {
   const [recordSubscription, { pending: recordingSub }] = useMutation('recordManualSubscription', { silent: true });
   const [createTenant, { pending: onboardingTenant }] = useMutation('createTenant', { silent: true });
   const [lookupOrder, { pending: searchingOrders }] = useMutation('lookupGlobalOrder', { silent: true });
+  const [sendTestEmail, { pending: sendingTestEmail }] = useMutation('sendTestEmail', { silent: true });
+
+  // Email Test state
+  const [testRecipient, setTestRecipient] = useState(session?.email || 'superadmin@bamietech.ng');
+  const [testEmailResult, setTestEmailResult] = useState(null);
 
   // State modals & filters
   const [search, setSearch] = useState('');
@@ -249,6 +255,7 @@ export default function PlatformDashboard() {
     ...(isSuperAdmin(role) ? [
       { icon: Users, label: 'BAMIETECH Team', onClick: () => setActiveTab('team'), active: activeTab === 'team' },
     ] : []),
+    { icon: Mail, label: 'Email & Diagnostics', onClick: () => setActiveTab('email'), active: activeTab === 'email' },
     { icon: LayoutGrid, label: 'Marketing Site', to: '/' },
   ];
 
@@ -1078,6 +1085,165 @@ export default function PlatformDashboard() {
               </table>
             </div>
           )}
+        </section>
+      )}
+
+      {/* ── VIEW 6: EMAIL & COMMUNICATIONS ───────────── */}
+      {activeTab === 'email' && (
+        <section className="card" style={{ display: 'grid', gap: 24 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <h2 style={{ fontSize: '1.25rem', margin: 0 }}>Email Infrastructure & Diagnostics</h2>
+              <span className="tiny muted">Verify transactional email deliverability and inspect outgoing communication logs.</span>
+            </div>
+            <button className="btn btn-outline btn-sm" onClick={() => emailLogsQuery.refetch()} disabled={emailLogsQuery.loading}>
+              <RefreshCw size={14} className={emailLogsQuery.loading ? 'spin' : ''} /> Refresh Outbox
+            </button>
+          </div>
+
+          {/* Diagnostics & Test Dispatcher Grid */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+            {/* Gateway Info */}
+            <div className="card card-cream" style={{ padding: 18, margin: 0, boxShadow: 'none' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                <CheckCircle2 size={18} style={{ color: 'var(--ok)' }} />
+                <b style={{ fontSize: '0.95rem' }}>SMTP Gateway Configuration</b>
+              </div>
+              <div style={{ display: 'grid', gap: 6, fontSize: '0.84rem' }}>
+                <div><b>Provider:</b> Brevo / Universal SMTP Engine</div>
+                <div><b>From Header:</b> notifications@rorder.shop</div>
+                <div><b>Active Automated Triggers:</b></div>
+                <ul style={{ margin: '4px 0 0 16px', padding: 0, color: 'var(--ink-2)' }}>
+                  <li>Instant Welcome Email on restaurant registration</li>
+                  <li>Secure 1-hour Password Reset link delivery</li>
+                  <li>Diagnostic delivery test pings</li>
+                </ul>
+              </div>
+            </div>
+
+            {/* Test Email Dispatcher */}
+            <div className="card" style={{ padding: 18, margin: 0, border: '1px solid var(--line)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                <Send size={16} style={{ color: 'var(--brand-strong)' }} />
+                <b style={{ fontSize: '0.95rem' }}>Send Diagnostic Test Email</b>
+              </div>
+              <p className="tiny muted" style={{ marginBottom: 12 }}>
+                Send a real test message to any email address to test deliverability without affecting restaurants.
+              </p>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setTestEmailResult(null);
+                  const res = await sendTestEmail({ recipient: testRecipient.trim() });
+                  if (res.ok) {
+                    setTestEmailResult({ ok: true, message: `Test email dispatched to ${testRecipient.trim()}. Check inbox/spam!` });
+                    emailLogsQuery.refetch();
+                  } else {
+                    setTestEmailResult({ ok: false, error: res.error || 'Failed to dispatch test email.' });
+                  }
+                }}
+                style={{ display: 'grid', gap: 10 }}
+              >
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    className="input"
+                    type="email"
+                    placeholder="Enter email address..."
+                    value={testRecipient}
+                    onChange={(e) => setTestRecipient(e.target.value)}
+                    required
+                    style={{ flex: 1, fontSize: '0.88rem' }}
+                  />
+                  <button className="btn btn-primary btn-sm" disabled={sendingTestEmail}>
+                    {sendingTestEmail ? 'Sending…' : 'Send Test'}
+                  </button>
+                </div>
+
+                {testEmailResult && (
+                  <div
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: 8,
+                      fontSize: '0.82rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      background: testEmailResult.ok ? '#ecfdf5' : '#fef2f2',
+                      color: testEmailResult.ok ? '#065f46' : '#991b1b',
+                      border: `1px solid ${testEmailResult.ok ? '#a7f3d0' : '#fecaca'}`,
+                    }}
+                  >
+                    {testEmailResult.ok ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+                    <span>{testEmailResult.ok ? testEmailResult.message : testEmailResult.error}</span>
+                  </div>
+                )}
+              </form>
+            </div>
+          </div>
+
+          {/* Outbox Log Table */}
+          <div>
+            <h3 style={{ fontSize: '1.05rem', marginBottom: 12 }}>Recent Dispatch Outbox</h3>
+            {emailLogsQuery.loading ? (
+              <Skeleton height={140} radius={12} />
+            ) : (emailLogsQuery.data?.logs?.length ?? 0) === 0 ? (
+              <div className="card empty" style={{ padding: 24 }}>
+                <Mail size={32} style={{ opacity: 0.3, margin: '0 auto 8px' }} />
+                <p className="tiny muted">No email dispatches recorded yet. Use the test tool above to send your first message.</p>
+              </div>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '2px solid var(--line)', textAlign: 'left', color: 'var(--muted)' }}>
+                      <th style={{ padding: '10px' }}>Recipient</th>
+                      <th style={{ padding: '10px' }}>Subject</th>
+                      <th style={{ padding: '10px' }}>Template</th>
+                      <th style={{ padding: '10px' }}>Status</th>
+                      <th style={{ padding: '10px', textAlign: 'right' }}>Dispatched</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {emailLogsQuery.data.logs.map((l) => (
+                      <tr key={l.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '10px' }}><b>{l.recipient}</b></td>
+                        <td style={{ padding: '10px', color: 'var(--ink)' }}>{l.subject}</td>
+                        <td style={{ padding: '10px' }}>
+                          <span
+                            className="chip"
+                            style={{
+                              fontSize: '0.74rem',
+                              background: l.template === 'welcome' ? '#dcfce7' : l.template === 'password_reset' ? '#f3e8ff' : '#e0f2fe',
+                              color: l.template === 'welcome' ? '#166534' : l.template === 'password_reset' ? '#6b21a8' : '#075985',
+                            }}
+                          >
+                            {l.template}
+                          </span>
+                        </td>
+                        <td style={{ padding: '10px' }}>
+                          <span
+                            className="chip"
+                            style={{
+                              fontSize: '0.74rem',
+                              background: l.status === 'sent' ? '#ecfdf5' : l.status === 'logged' ? '#fffbeb' : '#fef2f2',
+                              color: l.status === 'sent' ? '#065f46' : l.status === 'logged' ? '#92400e' : '#991b1b',
+                            }}
+                            title={l.error || ''}
+                          >
+                            {l.status === 'sent' ? '✓ Delivered' : l.status === 'logged' ? 'Dev Logged' : 'Failed'}
+                          </span>
+                        </td>
+                        <td style={{ padding: '10px', textAlign: 'right', color: 'var(--muted)', whiteSpace: 'nowrap' }}>
+                          {timeAgo(l.createdAt)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </section>
       )}
 

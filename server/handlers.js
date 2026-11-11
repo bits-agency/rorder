@@ -2,6 +2,12 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { db } from './db.js';
 import { realtime } from './realtime.js';
 import { sendSms } from './sms.js';
+import {
+  sendWelcomeEmail,
+  sendPasswordResetEmail,
+  sendTestEmail as sendTestEmailService,
+  listEmailLogs as listEmailLogsService,
+} from './email.js';
 
 
 const ok = (extra = {}) => ({ ok: true, ...extra });
@@ -1276,6 +1282,15 @@ export function createTenant(actor, { name, city, phone, ownerName, email, passw
     );
   }
 
+  // Trigger welcome email asynchronously
+  sendWelcomeEmail({
+    to: email.toLowerCase().trim(),
+    ownerName: ownerName.trim(),
+    restaurantName: name.trim(),
+    slug,
+    tempPassword: password,
+  }).catch((err) => console.error('[Welcome Email Error]', err));
+
   return ok({ tenant: { id: tenantId, slug, name, plan: selectedPlan } });
 }
 
@@ -1707,6 +1722,14 @@ export function signupTenant(actor, { ownerName, email, password, restaurantName
     token: sessionToken,
   };
 
+  // Trigger welcome email asynchronously
+  sendWelcomeEmail({
+    to: cleanEmail,
+    ownerName: ownerName.trim(),
+    restaurantName: rName,
+    slug,
+  }).catch((err) => console.error('[Welcome Email Error]', err));
+
   return ok({
     tenant: { id: tenantId, slug, name: rName },
     session,
@@ -1727,6 +1750,13 @@ export async function requestPasswordReset({ email }) {
   db.prepare('INSERT INTO password_resets (token, staff_id, expires_at) VALUES (?, ?, ?)')
     .run(token, staff.id, expiresAt);
 
+  const resetLink = `https://rorder.shop/staff/reset-password?token=${token}`;
+  sendPasswordResetEmail({
+    to: staff.email,
+    name: staff.name,
+    resetLink,
+  }).catch((err) => console.error('[Password Reset Email Error]', err));
+
   console.log(`[Password Reset] Reset link token for ${staff.email}: ${token}`);
   return ok({ sent: true, demoToken: token });
 }
@@ -1745,4 +1775,24 @@ export function resetPassword({ token, newPassword }) {
   db.prepare('UPDATE staff SET password = ? WHERE id = ?').run(newPassword, reset.staff_id);
   db.prepare('DELETE FROM password_resets WHERE token = ?').run(token);
   return ok({ message: 'Password reset successfully. You can now sign in.' });
+}
+
+// ── Diagnostics & Communication ──────────────────────────────────────────────
+
+export async function sendTestEmail(actor, { recipient }) {
+  if (!isSuperAdminRole(actor?.role) && actor?.role !== 'platform_admin') {
+    return fail('FORBIDDEN', 'Superadmin only.');
+  }
+  const clean = String(recipient || '').trim().toLowerCase();
+  if (!clean.includes('@')) return fail('VALIDATION', 'Enter a valid email address.', 'recipient');
+  const res = await sendTestEmailService({ to: clean });
+  return ok({ ...res });
+}
+
+export function listEmailLogs(actor, { limit = 50 } = {}) {
+  if (!isPlatformRole(actor?.role)) {
+    return fail('FORBIDDEN', 'Platform staff only.');
+  }
+  const logs = listEmailLogsService(limit);
+  return ok({ logs });
 }

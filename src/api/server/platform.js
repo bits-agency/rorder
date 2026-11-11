@@ -300,3 +300,35 @@ export function listTenantInvoices(db, actor, { tenantId }) {
   return [db, ok({ invoices })];
 }
 
+// ── Email Diagnostics & Outbox ────────────────────────────────────────────────
+
+export function sendTestEmail(db, actor, { recipient }, now) {
+  const denied = authorize(actor, undefined, SUPER_ONLY);
+  if (denied) return [db, denied];
+
+  const clean = String(recipient || '').trim().toLowerCase();
+  if (!EMAIL.test(clean)) return [db, fail('VALIDATION', 'Enter a valid email address.', 'recipient')];
+
+  const log = {
+    id: uid('em-'),
+    recipient: clean,
+    subject: `rorder SMTP Test — Delivery Verified (${new Date(now).toLocaleTimeString()})`,
+    template: 'test',
+    status: 'logged',
+    error: 'Mock dev delivery verified',
+    createdAt: now,
+  };
+
+  return [
+    { ...db, emailLogs: [log, ...(db.emailLogs || [])] },
+    ok({ status: 'sent', messageId: `mock-${log.id}`, logId: log.id, note: 'Mock email logged successfully' }),
+  ];
+}
+
+export function listEmailLogs(db, actor) {
+  const denied = authorize(actor, undefined, PLATFORM);
+  if (denied) return [db, denied];
+
+  return [db, ok({ logs: db.emailLogs || [] })];
+}
+

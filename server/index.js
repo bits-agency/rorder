@@ -238,6 +238,14 @@ const server = createServer(async (req, res) => {
         else if (action === 'setLeadStatus') result = handlers.setLeadStatus(actor, args);
         else if (action === 'setTenantStatus') result = handlers.setTenantStatus(actor, args);
         else if (action === 'createTenant') result = handlers.createTenant(actor, args);
+        else if (action === 'listPlatformStaff') result = handlers.listPlatformStaff(actor);
+        else if (action === 'createPlatformStaff') result = handlers.createPlatformStaff(actor, args);
+        else if (action === 'deletePlatformStaff') result = handlers.deletePlatformStaff(actor, args);
+        else if (action === 'lookupGlobalOrder') result = handlers.lookupGlobalOrder(actor, args);
+        else if (action === 'recordManualSubscription') result = handlers.recordManualSubscription(actor, args);
+        else if (action === 'listTenantInvoices') result = handlers.listTenantInvoices(actor, args);
+        else if (action === 'sendTestEmail') result = handlers.sendTestEmail(actor, args);
+        else if (action === 'listEmailLogs') result = handlers.listEmailLogs(actor, args);
         else if (action === 'checkPhone') result = handlers.checkPhone(args);
         else if (action === 'isPhoneVerified') result = { ok: true, verified: handlers.isPhoneVerified(args.tenantId, args.phone) };
         else if (action === 'requestOtp') result = handlers.requestOtp(args);

@@ -288,6 +288,16 @@ db.exec(`
     expires_at INTEGER NOT NULL,
     FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
   );
+
+  CREATE TABLE IF NOT EXISTS email_logs (
+    id TEXT PRIMARY KEY,
+    recipient TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    template TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error TEXT,
+    created_at INTEGER NOT NULL
+  );
 `);
 
 try { db.exec('ALTER TABLE tenant_invoices ADD COLUMN cycle TEXT'); } catch {}
