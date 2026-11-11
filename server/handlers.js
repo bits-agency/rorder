@@ -406,7 +406,7 @@ export function saveCategory(actor, { tenantId, category }) {
   db.prepare(`
     INSERT INTO categories (id, tenant_id, name, sort)
     VALUES (?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET name = excluded.name
+    ON CONFLICT(tenant_id, id) DO UPDATE SET name = excluded.name
   `).run(id, tenantId, category.name, maxSort + 1);
 
   realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
@@ -1274,7 +1274,10 @@ export function createTenant(actor, { name, city, phone, ownerName, email, passw
   if (staffExists) return fail('CONFLICT', 'An account with this email already exists.', 'email');
 
   const tenantId = `t-${slug}`;
-  const code = name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'RST';
+  let code = (name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'RST').padEnd(3, 'X');
+  while (db.prepare('SELECT id FROM tenants WHERE code = ?').get(code)) {
+    code = `${code.slice(0, 2)}${randomBytes(2).toString('hex').slice(0, 2).toUpperCase()}`;
+  }
   const now = Date.now();
   const selectedPlan = plan || 'free';
   const selectedCycle = cycle || 'monthly';
@@ -1716,7 +1719,10 @@ export function signupTenant(actor, { ownerName, email, password, restaurantName
   if (slugExists) slug = `${slug}-${randomBytes(2).toString('hex')}`;
 
   const tenantId = `t-${randomBytes(4).toString('hex')}`;
-  const code = rName.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'RST';
+  let code = (rName.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'RST').padEnd(3, 'X');
+  while (db.prepare('SELECT id FROM tenants WHERE code = ?').get(code)) {
+    code = `${code.slice(0, 2)}${randomBytes(2).toString('hex').slice(0, 2).toUpperCase()}`;
+  }
   const now = Date.now();
   const trialEnds = new Date(now + 30 * 86400000).toISOString();
 
