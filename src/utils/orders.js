@@ -29,6 +29,7 @@ const MANAGERS = ['owner', 'manager', 'platform_admin'];
 export const ACTIONS = {
   accept: { from: ['placed'], to: 'preparing', roles: STAFF, note: 'Restaurant accepted the order' },
   ready: { from: ['preparing'], to: 'ready', roles: STAFF, note: 'Order is ready' },
+  quick_pack: { from: ['placed'], to: 'ready', roles: STAFF, note: 'Dishes already prepared; packed & ready' },
   dispatch: { from: ['ready'], to: 'out_for_delivery', roles: MANAGERS, orderType: 'delivery' },
   collect: { from: ['ready'], to: 'collected', roles: STAFF, orderType: 'pickup', note: 'Handed over to customer' },
   deliver: { from: ['out_for_delivery'], to: 'delivered', roles: [...MANAGERS, 'rider'], orderType: 'delivery', note: 'Delivered to customer' },
@@ -61,6 +62,7 @@ export function primaryAction(order) {
 export const ACTION_LABELS = {
   accept: 'Accept & start cooking',
   ready: 'Mark ready',
+  quick_pack: '⚡ Pack Now',
   dispatch: 'Dispatch',
   collect: 'Mark collected',
   deliver: 'Mark delivered',

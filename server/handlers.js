@@ -282,6 +282,7 @@ function formatMenuItem(m) {
     description: m.description,
     price: m.price,
     prepTime: m.prep_time,
+    prepType: m.prep_type || 'ready_to_serve',
     image: m.image,
     tags: JSON.parse(m.tags || '[]'),
     isAvailable: !!m.is_available,
@@ -301,15 +302,15 @@ export function saveMenuItem(actor, { tenantId, item }) {
   if (exists) {
     db.prepare(`
       UPDATE items
-      SET category_id = ?, name = ?, description = ?, price = ?, prep_time = ?, image = ?, is_featured = ?
+      SET category_id = ?, name = ?, description = ?, price = ?, prep_time = ?, prep_type = ?, image = ?, is_featured = ?
       WHERE id = ?
-    `).run(item.categoryId, item.name, item.description || '', item.price, item.prepTime || '15 min', item.image || '', item.isFeatured ? 1 : 0, id);
+    `).run(item.categoryId, item.name, item.description || '', item.price, item.prepTime || '15 min', item.prepType || 'ready_to_serve', item.image || '', item.isFeatured ? 1 : 0, id);
   } else {
     const maxSort = db.prepare('SELECT MAX(sort) as maxSort FROM items WHERE tenant_id = ?').get(tenantId).maxSort || 0;
     db.prepare(`
-      INSERT INTO items (id, tenant_id, category_id, name, description, price, prep_time, image, tags, is_available, is_hidden, is_featured, sort)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)
-    `).run(id, tenantId, item.categoryId, item.name, item.description || '', item.price, item.prepTime || '15 min', item.image || '', JSON.stringify([]), item.isFeatured ? 1 : 0, maxSort + 1);
+      INSERT INTO items (id, tenant_id, category_id, name, description, price, prep_time, prep_type, image, tags, is_available, is_hidden, is_featured, sort)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)
+    `).run(id, tenantId, item.categoryId, item.name, item.description || '', item.price, item.prepTime || '15 min', item.prepType || 'ready_to_serve', item.image || '', JSON.stringify([]), item.isFeatured ? 1 : 0, maxSort + 1);
   }
 
   // Replace modifier groups
@@ -687,6 +688,10 @@ export function transition(actor, { orderId, action, ctx = {} }) {
     if (o.status !== 'preparing') return fail('CONFLICT', 'Order is not in preparation.');
     nextStatus = 'ready';
     eventNote = `Marked ready by ${actor.name}`;
+  } else if (action === 'quick_pack') {
+    if (o.status !== 'placed') return fail('CONFLICT', 'Order is no longer waiting to be accepted.');
+    nextStatus = 'ready';
+    eventNote = `Packed directly (ready-to-serve) by ${actor.name}`;
   } else if (action === 'dispatch') {
     if (o.status !== 'ready') return fail('CONFLICT', 'Order is not ready for delivery.');
     const rider = db.prepare('SELECT * FROM riders WHERE id = ? AND tenant_id = ? AND active = 1').get(ctx.riderId, o.tenant_id);

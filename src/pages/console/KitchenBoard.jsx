@@ -260,9 +260,20 @@ function OrderCard({ order, tenant, role, now, onAction, onReason, onResolveTran
         <div className="row-wrap">
           <button className="btn btn-primary" style={{ flex: 1 }} disabled={busy || (primary === 'dispatch' && !riderId)}
             onClick={() => run(() => onAction(primary, primary === 'dispatch' ? { riderId } : {}))}>
-            {busy ? 'Saving…' : ACTION_LABELS[primary]}
+            {busy ? 'Saving…' : primary === 'accept' ? 'Accept & Cook' : ACTION_LABELS[primary]}
             {!busy && owesCash && ['collect', 'deliver'].includes(primary) && ` · collect ${formatNaira(order.total)}`}
           </button>
+          {order.status === 'placed' && (
+            <button
+              className="btn btn-outline"
+              style={{ borderColor: 'var(--brand-strong)', color: 'var(--brand-strong)', fontWeight: 600 }}
+              disabled={busy}
+              title="Dishes already cooked in warmers; pack immediately without cooking wait"
+              onClick={() => run(() => onAction('quick_pack'))}
+            >
+              ⚡ Pack Now
+            </button>
+          )}
           {order.status === 'placed' && canDo('decline') && <button className="btn btn-danger" disabled={busy} onClick={() => onReason('decline')}>Decline</button>}
           {order.status !== 'placed' && canDo('cancel') && <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => onReason('cancel')}>Cancel</button>}
         </div>

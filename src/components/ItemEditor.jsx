@@ -4,7 +4,10 @@ import Modal from './Modal';
 import { useFeedback } from './feedback';
 import { uploadResizedImage } from '../utils/image';
 
-const blank = (categoryId) => ({ name: '', description: '', categoryId, price: '', prepTime: '15 min', image: '', isFeatured: false, modifierGroups: [] });
+const blank = (categoryId) => ({
+  name: '', description: '', categoryId, price: '', prepTime: '5-10 min',
+  prepType: 'ready_to_serve', image: '', isFeatured: false, modifierGroups: []
+});
 
 // Create or edit a menu item, including option groups. `onSave` returns a server result; field
 // errors from the server are shown next to the field that caused them.
@@ -12,7 +15,12 @@ export default function ItemEditor({ item, categories, onSave, onDelete, onClose
   const { confirm } = useFeedback();
   const [draft, setDraft] = useState(() =>
     item
-      ? { ...item, price: String(item.price), modifierGroups: item.modifierGroups.map((g) => ({ ...g, options: g.options.map((o) => ({ ...o, price: String(o.price) })) })) }
+      ? {
+          ...item,
+          prepType: item.prepType || 'ready_to_serve',
+          price: String(item.price),
+          modifierGroups: item.modifierGroups.map((g) => ({ ...g, options: g.options.map((o) => ({ ...o, price: String(o.price) })) }))
+        }
       : blank(categories[0]?.id ?? ''),
   );
   const [errors, setErrors] = useState({});
@@ -81,7 +89,30 @@ export default function ItemEditor({ item, categories, onSave, onDelete, onClose
                 <label className="field" style={{ flex: 1 }}><span>Price (₦)</span>
                   <input className="input" type="number" min="1" step="1" inputMode="numeric" value={draft.price} onChange={set('price')} aria-invalid={!!errors.price} />{fieldError('price')}</label>
                 <label className="field" style={{ flex: 1 }}><span>Prep time</span>
-                  <input className="input" value={draft.prepTime} onChange={set('prepTime')} placeholder="15 min" /></label>
+                  <input className="input" value={draft.prepTime} onChange={set('prepTime')} placeholder={draft.prepType === 'made_to_order' ? '30 min' : '5-10 min'} /></label>
+              </div>
+
+              {/* Kitchen Prep Mode (Pre-cooked vs Fresh Grill) */}
+              <div className="field">
+                <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>Kitchen Preparation Mode</span>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 4 }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${draft.prepType === 'ready_to_serve' ? 'btn-primary' : 'btn-outline'}`}
+                    style={{ justifyContent: 'center', fontSize: '0.78rem', padding: '6px 8px' }}
+                    onClick={() => setDraft((d) => ({ ...d, prepType: 'ready_to_serve', prepTime: d.prepTime || '5-10 min' }))}
+                  >
+                    ⚡ Ready (Pre-cooked)
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${draft.prepType === 'made_to_order' ? 'btn-primary' : 'btn-outline'}`}
+                    style={{ justifyContent: 'center', fontSize: '0.78rem', padding: '6px 8px' }}
+                    onClick={() => setDraft((d) => ({ ...d, prepType: 'made_to_order', prepTime: d.prepTime === '5-10 min' ? '30 min' : d.prepTime }))}
+                  >
+                    🔥 Made to order (Fresh)
+                  </button>
+                </div>
               </div>
             </div>
           </div>

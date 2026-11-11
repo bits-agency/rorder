@@ -196,6 +196,28 @@ export default function Storefront() {
           <h2 id="order-h" style={{ fontSize: '1.15rem' }}>Your order</h2>
           <span className="chip chip-brand">{cartCount} item{cartCount === 1 ? '' : 's'}</span>
         </div>
+        {cart.length > 0 && (
+          <div
+            style={{
+              padding: '8px 12px',
+              borderRadius: 8,
+              fontSize: '0.82rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              background: cart.some((l) => items.find((m) => m.id === l.itemId)?.prepType === 'made_to_order') ? '#fff7ed' : '#f0fdf4',
+              color: cart.some((l) => items.find((m) => m.id === l.itemId)?.prepType === 'made_to_order') ? '#c2410c' : '#166534',
+              border: `1px solid ${cart.some((l) => items.find((m) => m.id === l.itemId)?.prepType === 'made_to_order') ? '#fed7aa' : '#bbf7d0'}`,
+            }}
+          >
+            <Clock size={15} />
+            <span>
+              {cart.some((l) => items.find((m) => m.id === l.itemId)?.prepType === 'made_to_order')
+                ? 'Freshly cooked/grilled dishes · Estimated: 35–50 mins'
+                : 'All dishes ready to serve · Express packing: 15–25 mins'}
+            </span>
+          </div>
+        )}
         {cart.length === 0 ? (
           <p className="muted" style={{ fontSize: '0.88rem' }}>Your cart is empty. Pick something from the menu.</p>
         ) : (
@@ -429,7 +451,22 @@ function DishGrid({ items, onPick }) {
         <button key={m.id} className={`dish${m.isAvailable ? '' : ' sold-out'}`} disabled={!m.isAvailable} onClick={() => onPick(m)}>
           <div className="dish-photo">
             <img src={m.image} alt="" loading="lazy" />
-            <span className="chip">{m.isAvailable ? m.prepTime : 'Sold out'}</span>
+            <span
+              className="chip"
+              style={
+                m.isAvailable && m.prepType === 'made_to_order'
+                  ? { background: '#fff7ed', color: '#c2410c', borderColor: '#fed7aa', fontWeight: 600 }
+                  : m.isAvailable
+                  ? { background: '#f0fdf4', color: '#166534', borderColor: '#bbf7d0', fontWeight: 600 }
+                  : {}
+              }
+            >
+              {m.isAvailable
+                ? m.prepType === 'made_to_order'
+                  ? `🔥 Fresh grill (${m.prepTime || '25m'})`
+                  : `⚡ Ready now (${m.prepTime || '5m'})`
+                : 'Sold out'}
+            </span>
           </div>
           <div className="dish-body">
             <h3>{m.name}</h3>

@@ -123,6 +123,7 @@ db.exec(`
     description TEXT,
     price INTEGER NOT NULL,
     prep_time TEXT,
+    prep_type TEXT NOT NULL DEFAULT 'ready_to_serve',
     image TEXT,
     tags TEXT, -- JSON array
     is_available INTEGER NOT NULL DEFAULT 1,
@@ -269,6 +270,7 @@ try { db.exec('ALTER TABLE tenants ADD COLUMN custom_domain TEXT'); } catch {}
 try { db.exec("ALTER TABLE tenants ADD COLUMN plan TEXT NOT NULL DEFAULT 'pilot'"); } catch {}
 try { db.exec("ALTER TABLE tenants ADD COLUMN subscription_status TEXT NOT NULL DEFAULT 'active'"); } catch {}
 try { db.exec("ALTER TABLE tenants ADD COLUMN subscription_renews_at TEXT"); } catch {}
+try { db.exec("ALTER TABLE items ADD COLUMN prep_type TEXT NOT NULL DEFAULT 'ready_to_serve'"); } catch {}
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS tenant_invoices (

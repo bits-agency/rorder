@@ -419,27 +419,51 @@ export default function KdsPage() {
                   gap: 8
                 }}>
                   {o.status === 'placed' && (
-                    <button
-                      disabled={transitioning}
-                      onClick={() => transition({ orderId: o.id, action: 'accept' })}
-                      style={{
-                        flex: 1,
-                        backgroundColor: '#16a34a',
-                        color: '#fff',
-                        border: 'none',
-                        padding: '12px',
-                        borderRadius: 8,
-                        fontWeight: 800,
-                        fontSize: '0.95rem',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 6
-                      }}
-                    >
-                      <ChefHat size={18} /> Start Cooking
-                    </button>
+                    <>
+                      <button
+                        disabled={transitioning}
+                        onClick={() => transition({ orderId: o.id, action: 'accept' })}
+                        style={{
+                          flex: 1,
+                          backgroundColor: '#16a34a',
+                          color: '#fff',
+                          border: 'none',
+                          padding: '12px 8px',
+                          borderRadius: 8,
+                          fontWeight: 800,
+                          fontSize: '0.88rem',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 6
+                        }}
+                      >
+                        <ChefHat size={16} /> Cook Fresh
+                      </button>
+                      <button
+                        disabled={transitioning}
+                        onClick={() => transition({ orderId: o.id, action: 'quick_pack' })}
+                        title="Food is already in warmers; mark packed and ready immediately"
+                        style={{
+                          flex: 1,
+                          backgroundColor: '#ea580c',
+                          color: '#fff',
+                          border: 'none',
+                          padding: '12px 8px',
+                          borderRadius: 8,
+                          fontWeight: 800,
+                          fontSize: '0.88rem',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 6
+                        }}
+                      >
+                        ⚡ Pack Now
+                      </button>
+                    </>
                   )}
 
                   {o.status === 'preparing' && (
