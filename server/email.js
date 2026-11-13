@@ -142,6 +142,9 @@ export async function sendEmail({ to, subject, html, text, template = 'general' 
   }
 }
 
+const SUPPORT_PHONE = process.env.SUPPORT_PHONE || '+234 913 644 7931';
+const SUPPORT_WHATSAPP = process.env.SUPPORT_WHATSAPP || '2349136447931';
+
 /**
  * HTML Email Shell Wrapper
  */
@@ -177,7 +180,7 @@ function emailShell(contentHtml) {
     </div>
     <div class="footer">
       <p>rorder SaaS by BAMIETECH · Built for restaurants across Nigeria</p>
-      <p>Need support? WhatsApp our operations team at <a href="https://wa.me/2348145502211">+234 814 550 2211</a></p>
+      <p>Need support? WhatsApp our operations team at <a href="https://wa.me/${SUPPORT_WHATSAPP}">${SUPPORT_PHONE}</a></p>
     </div>
   </div>
 </body>
