@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { existsSync, mkdirSync, createReadStream, statSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { seedDatabase } from './seed.js';
+import { seedDatabase, ensureSuperAdmin } from './seed.js';
 import { realtime } from './realtime.js';
 import * as handlers from './handlers.js';
 import { verifyPaystackWebhook } from './paystack.js';
@@ -48,6 +48,7 @@ function serveFile(res, filePath, contentType, isImmutable = false) {
 
 // Ensure database is populated with starting data
 seedDatabase();
+ensureSuperAdmin();
 
 // Sweep stale orders every 15s
 setInterval(() => {

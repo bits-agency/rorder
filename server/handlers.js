@@ -46,10 +46,12 @@ export function getActorFromSession(token) {
   return row ? { ...row, active: !!row.active } : null;
 }
 
-export function authorize(actor, tenantId, roles = ['owner', 'manager', 'kitchen', 'platform_admin']) {
+export function authorize(actor, tenantId, roles = ['owner', 'manager', 'kitchen', 'platform_admin', 'super_admin']) {
   if (!actor) return fail('UNAUTHORIZED', 'Please sign in.');
+  const isPlatform = ['platform_admin', 'super_admin', 'operations_onboarding', 'support_agent'].includes(actor.role);
+  if (isPlatform) return null;
   if (!roles.includes(actor.role)) return fail('FORBIDDEN', 'You are not allowed to do that.');
-  if (tenantId !== undefined && actor.role !== 'platform_admin' && actor.tenantId !== tenantId) {
+  if (tenantId !== undefined && actor.tenantId !== tenantId) {
     return fail('FORBIDDEN', 'You are not allowed to do that.');
   }
   return null;

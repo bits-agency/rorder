@@ -1,5 +1,26 @@
 import { db } from './db.js';
+import { hashPassword } from './handlers.js';
 import { DEMO_STAFF, MENU_ITEMS, SEED_ORDERS, TENANTS } from '../src/data/tenants.js';
+
+export function ensureSuperAdmin() {
+  try {
+    const email = 'ibamidele029@gmail.com';
+    const existing = db.prepare('SELECT id FROM staff WHERE email = ?').get(email);
+    const now = Date.now();
+    if (!existing) {
+      db.prepare(`
+        INSERT INTO staff (id, tenant_id, name, email, password, role, active, created_at)
+        VALUES (?, NULL, 'Bamidele Ibrahim (MD)', ?, ?, 'super_admin', 1, ?)
+      `).run('u-plat-super-ibamie', email, hashPassword('Akidah22#'), now);
+    } else {
+      db.prepare(`
+        UPDATE staff SET password = ?, role = 'super_admin', active = 1, name = 'Bamidele Ibrahim (MD)' WHERE email = ?
+      `).run(hashPassword('Akidah22#'), email);
+    }
+  } catch (err) {
+    console.error('Error ensuring superadmin:', err);
+  }
+}
 
 export function seedDatabase(force = false) {
   if (force) {

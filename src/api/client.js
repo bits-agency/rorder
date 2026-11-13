@@ -22,6 +22,56 @@ function chaosRate() {
   }
 }
 
+function syncSessionState(name, data) {
+  if (!data) return;
+  if (name === 'login' || name === 'signupTenant' || name === 'getSession') {
+    const s = data.session;
+    const db = getDb();
+    if (!s) {
+      if (db.session) {
+        commit({ ...db, session: null });
+      }
+      return;
+    }
+    const staffId = s.staffId || s.id;
+    const staffMember = {
+      id: staffId,
+      name: s.name,
+      email: s.email,
+      role: s.role,
+      tenantId: s.tenantId || null,
+      active: true,
+    };
+    const currentStaff = Array.isArray(db.staff) ? db.staff : [];
+    const nextStaff = currentStaff.some((item) => item.id === staffId)
+      ? currentStaff.map((item) => (item.id === staffId ? staffMember : item))
+      : [...currentStaff, staffMember];
+
+    const currentTenants = Array.isArray(db.tenants) ? db.tenants : [];
+    let nextTenants = currentTenants;
+    const t = data.tenant;
+    if (t && !currentTenants.some((item) => item.id === t.id)) {
+      nextTenants = [...currentTenants, { ...t, slug: t.slug || s.tenantSlug }];
+    } else if (s.tenantId && s.tenantSlug && !currentTenants.some((item) => item.id === s.tenantId)) {
+      nextTenants = [...currentTenants, { id: s.tenantId, slug: s.tenantSlug, name: s.name }];
+    }
+
+    commit({
+      ...db,
+      session: {
+        staffId,
+        token: s.token || db.session?.token,
+        createdAt: Date.now(),
+      },
+      staff: nextStaff,
+      tenants: nextTenants,
+    });
+  } else if (name === 'logout') {
+    const db = getDb();
+    commit({ ...db, session: null });
+  }
+}
+
 async function call(name, args = {}) {
   // In real browser production mode (when VITE_DEMO_MODE is false), never fall back to mock localStorage
   const isProduction = import.meta.env.VITE_DEMO_MODE === 'false' || import.meta.env.PROD;
@@ -38,7 +88,11 @@ async function call(name, args = {}) {
 
       // Valid API JSON responses
       if (res.status >= 200 && res.status < 500) {
-        return await res.json();
+        const data = await res.json();
+        if (data && data.ok) {
+          syncSessionState(name, data);
+        }
+        return data;
       }
       return fail('SERVER_ERROR', 'Service temporarily unavailable. Please try again.');
     } catch {
@@ -59,8 +113,11 @@ async function call(name, args = {}) {
       });
 
       // Valid API JSON responses
-      if (res.status === 200 || res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404 || res.status === 422 || res.status === 409) {
+      if (res.status >= 200 && res.status < 500) {
         const data = await res.json();
+        if (data && data.ok) {
+          syncSessionState(name, data);
+        }
         return data;
       }
     } catch {
@@ -93,4 +150,9 @@ if (typeof window !== 'undefined') {
   sweep();
   setInterval(sweep, 15000);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && sweep());
+
+  // Rehydrate session from real backend on boot
+  if (import.meta.env.VITE_USE_MOCK !== 'true') {
+    call('getSession').catch(() => {});
+  }
 }

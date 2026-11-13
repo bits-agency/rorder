@@ -117,3 +117,4 @@ export async function verifyOwnerNin({ nin, ownerName, dateOfBirth, cacNumber, t
     dateOfBirth: (dateOfBirth || '').trim(),
   };
 }
+
