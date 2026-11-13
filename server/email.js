@@ -2,17 +2,19 @@ import nodemailer from 'nodemailer';
 import { db } from './db.js';
 
 // Configuration from environment variables with sensible defaults
+const RESEND_API_KEY = process.env.RESEND_API_KEY || (process.env.SMTP_PASS?.startsWith('re_') ? process.env.SMTP_PASS : '');
+
 const SMTP_CONFIG = {
-  host: process.env.SMTP_HOST || '',
-  port: Number(process.env.SMTP_PORT) || 587,
-  secure: process.env.SMTP_SECURE === 'true' || Number(process.env.SMTP_PORT) === 465,
-  auth: process.env.SMTP_USER ? {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS || '',
+  host: process.env.SMTP_HOST || (RESEND_API_KEY ? 'smtp.resend.com' : ''),
+  port: Number(process.env.SMTP_PORT) || 465,
+  secure: process.env.SMTP_SECURE === 'true' || Number(process.env.SMTP_PORT) === 465 || !!RESEND_API_KEY,
+  auth: process.env.SMTP_USER || RESEND_API_KEY ? {
+    user: process.env.SMTP_USER || 'resend',
+    pass: process.env.SMTP_PASS || RESEND_API_KEY,
   } : null,
 };
 
-const FROM_ADDRESS = process.env.EMAIL_FROM || 'rorder by BAMIETECH <notifications@rorder.shop>';
+const FROM_ADDRESS = process.env.EMAIL_FROM || (RESEND_API_KEY ? 'rorder <onboarding@resend.dev>' : 'rorder by BAMIETECH <notifications@rorder.shop>');
 
 // Cache transporter or null
 let transporter = null;
@@ -53,17 +55,62 @@ function logEmail({ recipient, subject, template, status, error = null }) {
 export async function sendEmail({ to, subject, html, text, template = 'general' }) {
   if (!to) throw new Error('Recipient email is required.');
 
-  // If no SMTP configured, log in dev mode and record in database
+  // 1. Direct Resend HTTP API (Fastest and resilient to SMTP port blocks)
+  if (RESEND_API_KEY) {
+    try {
+      const from = FROM_ADDRESS;
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from,
+          to: Array.isArray(to) ? to : [to],
+          subject,
+          html,
+          text: text || subject,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || `Resend error: ${res.statusText || res.status}`);
+      }
+
+      const logId = logEmail({
+        recipient: to,
+        subject,
+        template,
+        status: 'sent',
+      });
+      return { ok: true, status: 'sent', messageId: data.id, logId };
+    } catch (err) {
+      const errMsg = err.message || String(err);
+      const logId = logEmail({
+        recipient: to,
+        subject,
+        template,
+        status: 'failed',
+        error: errMsg,
+      });
+      console.error(`[Resend Error] Failed sending to ${to}:`, errMsg);
+      return { ok: false, status: 'failed', error: errMsg, logId };
+    }
+  }
+
+  // 2. If no Resend API key and no SMTP configured, log in dev mode and record in database
   if (!transporter) {
     const logId = logEmail({
       recipient: to,
       subject,
       template,
       status: 'logged',
-      error: 'SMTP not configured in environment (logged to dev outbox)',
+      error: 'Email provider not configured in environment (logged to dev outbox)',
     });
     console.log(`[Email DEV OUTBOX] [${template}] to: ${to} | subject: "${subject}" | logId: ${logId}`);
-    return { ok: true, status: 'logged', logId, note: 'SMTP not configured; saved to system log.' };
+    return { ok: true, status: 'logged', logId, note: 'Email provider not configured; saved to system log.' };
   }
 
   try {
