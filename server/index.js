@@ -290,7 +290,7 @@ const server = createServer(async (req, res) => {
         else if (action === 'login') {
           result = handlers.login(args);
           if (result.ok && result.session?.token) {
-            res.setHeader('Set-Cookie', `rorder_session=${result.session.token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`);
+            res.setHeader('Set-Cookie', `rorder_session=${result.session.token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure`);
           }
         }
         else if (action === 'logout') {
@@ -323,7 +323,7 @@ const server = createServer(async (req, res) => {
         else if (action === 'signupTenant') {
           result = handlers.signupTenant(actor, args);
           if (result.ok && result.session?.token) {
-            res.setHeader('Set-Cookie', `rorder_session=${result.session.token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`);
+            res.setHeader('Set-Cookie', `rorder_session=${result.session.token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure`);
           }
         }
         else if (action === 'getReport') result = handlers.getReport(actor, args);

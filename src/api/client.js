@@ -28,8 +28,11 @@ function syncSessionState(name, data) {
     const s = data.session;
     const db = getDb();
     if (!s) {
-      if (db.session) {
-        commit({ ...db, session: null });
+      // Only clear session if explicitly confirmed logged out or during logout
+      if (name === 'logout' || (name === 'getSession' && data.ok)) {
+        if (db.session) {
+          commit({ ...db, session: null });
+        }
       }
       return;
     }
@@ -75,13 +78,17 @@ function syncSessionState(name, data) {
 async function call(name, args = {}) {
   // In real browser production mode (when VITE_DEMO_MODE is false), never fall back to mock localStorage
   const isProduction = import.meta.env.VITE_DEMO_MODE === 'false' || import.meta.env.PROD;
+  const sessionToken = getDb()?.session?.token;
+  const authHeaders = {
+    'Content-Type': 'application/json',
+    ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
+  };
+
   if (typeof window !== 'undefined' && isProduction && import.meta.env.VITE_USE_MOCK !== 'true') {
     try {
       const res = await fetch(`/api/${name}`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: authHeaders,
         credentials: 'include',
         body: JSON.stringify(args),
       });
@@ -105,9 +112,7 @@ async function call(name, args = {}) {
     try {
       const res = await fetch(`/api/${name}`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: authHeaders,
         credentials: 'include',
         body: JSON.stringify(args),
       });
