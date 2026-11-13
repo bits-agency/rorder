@@ -93,6 +93,9 @@ export function updateTenant(db, actor, { tenantId, patch }) {
     if (verdict !== true) return [db, fail('VALIDATION', verdict, key)];
     clean[key] = cleanValue(key, value);
   }
+  if (clean.acceptingOrders === true && (tenant.kycStatus || tenant.kyc_status) !== 'verified') {
+    return [db, fail('KYC_REQUIRED', 'Regulatory identity verification (NIN) required before accepting live orders.', 'acceptingOrders')];
+  }
   return [{ ...db, tenants: db.tenants.map((t) => (t.id === tenantId ? { ...t, ...clean } : t)) }, ok()];
 }
 
@@ -295,4 +298,28 @@ export function remitRiderCash(db, actor, { tenantId, riderId, orderIds, note },
   const nextTenants = db.tenants.map((t) => (t.id === tenantId ? { ...t, reconciliations: [rec, ...(t.reconciliations || [])] } : t));
 
   return [{ ...db, orders: updatedOrders, tenants: nextTenants }, ok({ message: 'Successfully remitted ₦' + totalAmount.toLocaleString() + ' from ' + rider.name + '.', amount: totalAmount })];
+}
+
+// ── Regulatory KYC (NIN Verification) ────────────────────────────────────────────────
+
+export function submitOwnerKyc(db, actor, { tenantId, nin, fullName }) {
+  const denied = authorize(actor, tenantId, ['owner']);
+  if (denied) return [db, denied];
+  const tenant = db.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return [db, fail('NOT_FOUND', 'Tenant not found.')];
+
+  const cleanNin = String(nin ?? '').trim();
+  if (!/^\d{11}$/.test(cleanNin)) {
+    return [db, fail('INVALID_NIN', 'NIN must be exactly 11 numeric digits.', 'nin')];
+  }
+
+  const nextTenants = db.tenants.map((t) => (t.id === tenantId ? { ...t, kycStatus: 'verified', kyc_status: 'verified', ownerName: fullName || t.ownerName } : t));
+  return [{ ...db, tenants: nextTenants }, ok({ kycStatus: 'verified', message: 'NIN identity verified successfully.' })];
+}
+
+export function reviewTenantKyc(db, actor, { tenantId, decision }) {
+  if (actor?.kind !== 'platform') return [db, fail('FORBIDDEN', 'Platform admin access required.')];
+  const status = decision === 'approve' ? 'verified' : 'rejected';
+  const nextTenants = db.tenants.map((t) => (t.id === tenantId ? { ...t, kycStatus: status, kyc_status: status } : t));
+  return [{ ...db, tenants: nextTenants }, ok({ status })];
 }

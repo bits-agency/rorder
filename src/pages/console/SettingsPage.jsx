@@ -8,7 +8,13 @@ import { brandTokens, isHexColor } from '../../utils/color';
 import { todayISO } from '../../utils/hours';
 import { uploadResizedImage } from '../../utils/image';
 
-const TABS = [['profile', 'Profile and brand'], ['hours', 'Opening hours'], ['delivery', 'Delivery and timing'], ['payments', 'Payments and safety']];
+const TABS = [
+  ['profile', 'Profile and brand'],
+  ['hours', 'Opening hours'],
+  ['delivery', 'Delivery and timing'],
+  ['payments', 'Payments and safety'],
+  ['kyc', 'Identity & NIN Verification'],
+];
 
 export default function SettingsPage() {
   const { tenant } = useOutletContext();
@@ -22,6 +28,7 @@ export default function SettingsPage() {
       {tab === 'hours' && <HoursTab tenant={tenant} />}
       {tab === 'delivery' && <DeliveryTab tenant={tenant} />}
       {tab === 'payments' && <PaymentsTab tenant={tenant} />}
+      {tab === 'kyc' && <KycTab tenant={tenant} />}
     </>
   );
 }
@@ -445,5 +452,89 @@ function PaymentsTab({ tenant }) {
       </div>
       <Actions pending={pending} errors={errors} />
     </form>
+  );
+}
+
+function KycTab({ tenant }) {
+  const { toast } = useFeedback();
+  const [submitKyc, { pending }] = useMutation('submitOwnerKyc', { silent: true });
+  const [nin, setNin] = useState('');
+  const [fullName, setFullName] = useState(tenant?.ownerName || '');
+  const [dob, setDob] = useState('1990-01-01');
+  const [error, setError] = useState(null);
+  const isVerified = tenant?.kyc_status === 'verified' || tenant?.kycStatus === 'verified';
+
+  const onSubmit = async (e) => {
+    e.preventDefault();
+    setError(null);
+    if (!/^\d{11}$/.test(nin.trim())) {
+      setError('NIN must be exactly 11 numeric digits.');
+      return;
+    }
+    const res = await submitKyc({ tenantId: tenant.id, nin: nin.trim(), fullName, dateOfBirth: dob });
+    if (res?.ok) {
+      toast.success(res.message || 'Identity verified successfully!');
+      setNin('');
+    } else {
+      setError(res?.error || 'Failed to verify NIN.');
+    }
+  };
+
+  return (
+    <div className="card" style={{ display: 'grid', gap: 16, maxWidth: 720 }}>
+      <div>
+        <h3 style={{ margin: '0 0 6px' }}>Regulatory Identity Verification (NIMC / NIN)</h3>
+        <p className="tiny" style={{ margin: 0 }}>
+          To prevent fraud and comply with Nigerian commerce regulations, all restaurant owners must verify their National Identification Number (NIN) before taking live customer orders and payments.
+        </p>
+      </div>
+
+      <div style={{ padding: '12px 16px', borderRadius: 8, background: isVerified ? 'var(--mint-soft, #ecfdf5)' : 'var(--amber-soft, #fffbeb)', border: `1px solid ${isVerified ? 'var(--mint, #10b981)' : 'var(--amber, #f59e0b)'}` }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ fontWeight: 600, color: isVerified ? '#065f46' : '#92400e' }}>
+            Status: {isVerified ? 'Verified & Authorized to Accept Orders' : 'Pending Verification'}
+          </span>
+        </div>
+        <p className="tiny" style={{ margin: '4px 0 0', color: isVerified ? '#047857' : '#b45309' }}>
+          {isVerified
+            ? 'Your NIN has been verified. Your restaurant is cleared to accept customer orders and receive payouts.'
+            : 'You cannot turn on "Accepting orders" or process customer checkout until NIN verification is completed.'}
+        </p>
+      </div>
+
+      {!isVerified && (
+        <form onSubmit={onSubmit} style={{ display: 'grid', gap: 14 }}>
+          <label className="field">
+            <span>Owner Full Name (as shown on NIMC slip)</span>
+            <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+          </label>
+          <label className="field">
+            <span>11-Digit National Identification Number (NIN)</span>
+            <input
+              className="input"
+              inputMode="numeric"
+              maxLength={11}
+              placeholder="e.g. 12345678901"
+              value={nin}
+              onChange={(e) => setNin(e.target.value.replace(/\D/g, ''))}
+              required
+            />
+          </label>
+          <label className="field">
+            <span>Date of Birth</span>
+            <input className="input" type="date" value={dob} onChange={(e) => setDob(e.target.value)} required />
+          </label>
+          {error && <span className="error-text" role="alert">{error}</span>}
+          <div style={{ display: 'flex', gap: 12, marginTop: 8 }}>
+            <button className="button primary" type="submit" disabled={pending || nin.length !== 11}>
+              {pending ? 'Verifying with NIMC...' : 'Verify NIN Identity'}
+            </button>
+          </div>
+          <p className="tiny" style={{ color: 'var(--ink-muted)' }}>
+            Your full NIN is hashed with HMAC-SHA256 and never stored in plaintext. Only masked records (e.g. *******8901) are kept for regulatory audit trails.
+          </p>
+        </form>
+      )}
+    </div>
   );
 }

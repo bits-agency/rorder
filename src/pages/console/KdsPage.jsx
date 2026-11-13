@@ -14,6 +14,7 @@ export default function KdsPage() {
   const now = useNow(1000);
 
   const [soundOn, setSoundOn] = useState(true);
+  const [isAudioUnlocked, setIsAudioUnlocked] = useState(sounds.isAudioReady());
   const [filterType, setFilterType] = useState('all'); // all | delivery | pickup
   const [filterStatus, setFilterStatus] = useState('active'); // active | placed | preparing | ready
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -34,10 +35,21 @@ export default function KdsPage() {
 
   useEffect(() => {
     if (!soundOn || newOrderCount === 0) return undefined;
+    sounds.init();
     sounds.playKitchenAlert();
-    const id = setInterval(() => sounds.playKitchenAlert(), 8000);
+    const id = setInterval(() => {
+      sounds.init();
+      setIsAudioUnlocked(sounds.isAudioReady());
+      sounds.playKitchenAlert();
+    }, 8000);
     return () => clearInterval(id);
   }, [soundOn, newOrderCount]);
+
+  const unlockAudio = () => {
+    sounds.init();
+    setIsAudioUnlocked(sounds.isAudioReady());
+    sounds.playKitchenAlert();
+  };
 
   // Screen Wake Lock API to prevent kitchen tablet from dimming
   useEffect(() => {
@@ -236,6 +248,37 @@ export default function KdsPage() {
           </div>
         </div>
       </header>
+
+      {/* Autoplay Warning / Alarm Audio Unlock Banner */}
+      {!isAudioUnlocked && soundOn && (
+        <div style={{
+          background: '#b45309',
+          color: '#fff',
+          padding: '10px 20px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          fontSize: '0.88rem',
+          fontWeight: 600,
+        }}>
+          <span>🔊 Kitchen Alarm is currently waiting for your permission to play sound in this browser.</span>
+          <button
+            onClick={unlockAudio}
+            style={{
+              background: '#fff',
+              color: '#92400e',
+              border: 'none',
+              padding: '6px 14px',
+              borderRadius: 6,
+              fontWeight: 700,
+              fontSize: '0.82rem',
+              cursor: 'pointer',
+            }}
+          >
+            Enable & Test Alarm
+          </button>
+        </div>
+      )}
 
       {/* Main Ticket Grid */}
       <main style={{

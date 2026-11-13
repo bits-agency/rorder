@@ -15,6 +15,27 @@ export const db = new DatabaseSync(dbPath);
 // Set busy timeout immediately so concurrent connections wait for locks to clear
 db.exec('PRAGMA busy_timeout = 5000;');
 
+/**
+ * Execute a callback within an ACID immediate transaction.
+ * SQLite WAL mode allows concurrent readers while BEGIN IMMEDIATE acquires an exclusive write lock.
+ * If any error is thrown, the transaction is automatically rolled back.
+ */
+export function withTransaction(fn) {
+  db.exec('BEGIN IMMEDIATE;');
+  try {
+    const result = fn();
+    db.exec('COMMIT;');
+    return result;
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK;');
+    } catch {
+      // rollback could fail if transaction was aborted by SQLite
+    }
+    throw err;
+  }
+}
+
 // Enable WAL mode and foreign keys for high concurrent performance and data integrity
 db.exec(`
   PRAGMA journal_mode = WAL;
@@ -309,4 +330,28 @@ try { db.exec('ALTER TABLE tenant_invoices ADD COLUMN cycle TEXT'); } catch {}
 try { db.exec('ALTER TABLE tenant_invoices ADD COLUMN payment_method TEXT'); } catch {}
 try { db.exec('ALTER TABLE tenant_invoices ADD COLUMN recorded_by TEXT'); } catch {}
 try { db.exec('ALTER TABLE tenant_invoices ADD COLUMN note TEXT'); } catch {}
+
+// KYC & Anti-Fraud schema for Nigerian Identity Verification (NIN & CAC)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS tenant_kyc (
+    tenant_id TEXT PRIMARY KEY,
+    nin_hash TEXT NOT NULL,
+    nin_masked TEXT NOT NULL,
+    owner_name TEXT NOT NULL,
+    cac_number TEXT,
+    date_of_birth TEXT,
+    status TEXT NOT NULL DEFAULT 'unverified', -- 'unverified' | 'pending_review' | 'verified' | 'rejected'
+    provider TEXT NOT NULL DEFAULT 'manual_review',
+    verified_at INTEGER,
+    verified_by TEXT,
+    rejection_reason TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS idx_tenant_kyc_nin_hash ON tenant_kyc(nin_hash);
+`);
+
+try { db.exec("ALTER TABLE tenants ADD COLUMN kyc_status TEXT NOT NULL DEFAULT 'unverified'"); } catch {}
+
 

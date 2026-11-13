@@ -1,13 +1,33 @@
-import { randomBytes, randomUUID } from 'node:crypto';
-import { db } from './db.js';
+import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { db, withTransaction } from './db.js';
 import { realtime } from './realtime.js';
 import { sendSms } from './sms.js';
+import { verifyOwnerNin } from './kyc.js';
 import {
   sendWelcomeEmail,
   sendPasswordResetEmail,
   sendTestEmail as sendTestEmailService,
   listEmailLogs as listEmailLogsService,
 } from './email.js';
+
+export function hashPassword(password) {
+  const salt = randomBytes(16).toString('hex');
+  const derived = scryptSync(password, salt, 64).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+export function verifyPassword(password, storedHash) {
+  if (!storedHash) return false;
+  // Transparent migration for legacy seeded plaintext passwords
+  if (!storedHash.startsWith('scrypt:')) {
+    return password === storedHash;
+  }
+  const [, salt, hash] = storedHash.split(':');
+  if (!salt || !hash) return false;
+  const derived = scryptSync(password, salt, 64);
+  const hashBuffer = Buffer.from(hash, 'hex');
+  return derived.length === hashBuffer.length && timingSafeEqual(derived, hashBuffer);
+}
 
 
 const ok = (extra = {}) => ({ ok: true, ...extra });
@@ -49,6 +69,7 @@ export function getTenantBySlug(slug) {
 
   const zones = db.prepare('SELECT id, name, fee FROM delivery_zones WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
   const bank = db.prepare('SELECT * FROM tenant_bank WHERE tenant_id = ?').get(t.id);
+  const kyc = db.prepare('SELECT status, nin_masked, owner_name, cac_number, verified_at FROM tenant_kyc WHERE tenant_id = ?').get(t.id);
   const orderCount = db.prepare('SELECT count(*) as count FROM orders WHERE tenant_id = ?').get(t.id)?.count || 0;
   const isCapReached = (t.plan === 'free' || t.plan === 'pilot') && orderCount >= 25;
 
@@ -79,6 +100,7 @@ export function getTenantBySlug(slug) {
       codCap: t.cod_cap,
       deliveryMode: t.delivery_mode || 'zones',
       status: t.status,
+      kycStatus: kyc?.status || t.kyc_status || 'unverified',
       bankTransferEnabled: !!(bank && bank.account_number),
       zones,
       hours,
@@ -122,6 +144,7 @@ export function getTenantAdmin(actor, { tenantId }) {
   const bank = db.prepare('SELECT bank_name as bankName, account_name as accountName, account_number as accountNumber FROM tenant_bank WHERE tenant_id = ?').get(t.id) || { bankName: '', accountName: '', accountNumber: '' };
   const categories = db.prepare('SELECT id, name FROM categories WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
   const blocked = db.prepare('SELECT phone FROM blocked_phones WHERE tenant_id = ?').all(t.id).map((b) => b.phone);
+  const kyc = db.prepare('SELECT status, nin_masked, owner_name, cac_number, verified_at, rejection_reason FROM tenant_kyc WHERE tenant_id = ?').get(t.id);
   const orderCount = db.prepare('SELECT count(*) as count FROM orders WHERE tenant_id = ?').get(t.id)?.count || 0;
   const isCapReached = (t.plan === 'free' || t.plan === 'pilot') && orderCount >= 25;
 
@@ -152,6 +175,15 @@ export function getTenantAdmin(actor, { tenantId }) {
       codCap: t.cod_cap,
       deliveryMode: t.delivery_mode || 'zones',
       status: t.status,
+      kycStatus: kyc?.status || t.kyc_status || 'unverified',
+      kyc: kyc ? {
+        status: kyc.status,
+        ninMasked: kyc.nin_masked,
+        ownerName: kyc.owner_name,
+        cacNumber: kyc.cac_number,
+        verifiedAt: kyc.verified_at,
+        rejectionReason: kyc.rejection_reason,
+      } : null,
       trialEndsAt: t.trial_ends_at,
       zones,
       hours,
@@ -207,7 +239,13 @@ export function updateTenant(actor, { tenantId, patch }) {
     if (allowed.includes(k)) {
       const col = dbFieldMap[k] || k;
       let val = patch[k];
-      if (k === 'acceptingOrders') val = val ? 1 : 0;
+      if (k === 'acceptingOrders') {
+        // Anti-fraud gate: Cannot turn on accepting orders if KYC is not verified
+        if (val && t.kyc_status && t.kyc_status !== 'verified') {
+          return fail('KYC_REQUIRED', 'Please complete your National Identity (NIN) verification before opening your storefront to accept orders.');
+        }
+        val = val ? 1 : 0;
+      }
       db.prepare(`UPDATE tenants SET ${col} = ? WHERE id = ?`).run(val, tenantId);
     }
   }
@@ -241,6 +279,101 @@ export function updateTenant(actor, { tenantId, patch }) {
 
   realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
   return getTenantAdmin(actor, { tenantId });
+}
+
+// ── Identity Verification & Anti-Fraud (NIN & KYC) ──────────────────────────
+
+export async function submitOwnerKyc(actor, { tenantId, nin, ownerName, dateOfBirth, cacNumber }) {
+  const denied = authorize(actor, tenantId, ['owner', 'platform_admin']);
+  if (denied) return denied;
+
+  const t = db.prepare('SELECT * FROM tenants WHERE id = ?').get(tenantId);
+  if (!t) return fail('NOT_FOUND', 'Tenant not found.');
+
+  if (!nin || String(nin).replace(/\D/g, '').length !== 11) {
+    return fail('VALIDATION', 'National Identification Number (NIN) must be exactly 11 digits.', 'nin');
+  }
+  if (!ownerName || ownerName.trim().length < 3) {
+    return fail('VALIDATION', 'Please enter your full legal name matching your NIN document.', 'ownerName');
+  }
+
+  const kycResult = await verifyOwnerNin({
+    nin,
+    ownerName: ownerName.trim(),
+    dateOfBirth,
+    cacNumber,
+    tenantId,
+  });
+
+  if (!kycResult.ok) {
+    return fail(kycResult.code || 'KYC_FAILED', kycResult.error || 'NIN verification failed.');
+  }
+
+  const now = Date.now();
+  db.prepare(`
+    INSERT INTO tenant_kyc (
+      tenant_id, nin_hash, nin_masked, owner_name, cac_number, date_of_birth,
+      status, provider, verified_at, verified_by, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(tenant_id) DO UPDATE SET
+      nin_hash = excluded.nin_hash,
+      nin_masked = excluded.nin_masked,
+      owner_name = excluded.owner_name,
+      cac_number = excluded.cac_number,
+      date_of_birth = excluded.date_of_birth,
+      status = excluded.status,
+      provider = excluded.provider,
+      verified_at = excluded.verified_at,
+      verified_by = excluded.verified_by,
+      updated_at = excluded.updated_at
+  `).run(
+    tenantId,
+    kycResult.ninHash,
+    kycResult.ninMasked,
+    ownerName.trim(),
+    cacNumber?.trim() || null,
+    dateOfBirth?.trim() || null,
+    kycResult.status,
+    kycResult.provider,
+    kycResult.status === 'verified' ? now : null,
+    kycResult.status === 'verified' ? 'system_kyc' : null,
+    now,
+    now
+  );
+
+  db.prepare('UPDATE tenants SET kyc_status = ? WHERE id = ?').run(kycResult.status, tenantId);
+  realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
+
+  return ok({
+    kycStatus: kycResult.status,
+    ninMasked: kycResult.ninMasked,
+    message: kycResult.status === 'verified'
+      ? 'National Identity (NIN) verified successfully! You can now accept public customer orders.'
+      : 'Your NIN details have been submitted for compliance review.',
+  });
+}
+
+export function reviewTenantKyc(actor, { tenantId, status, rejectionReason }) {
+  if (!isPlatformRole(actor?.role)) return fail('FORBIDDEN', 'Compliance / Platform staff only.');
+  if (!['verified', 'rejected'].includes(status)) return fail('VALIDATION', 'Invalid review status.');
+
+  const now = Date.now();
+  db.prepare(`
+    UPDATE tenant_kyc
+    SET status = ?, verified_at = ?, verified_by = ?, rejection_reason = ?, updated_at = ?
+    WHERE tenant_id = ?
+  `).run(
+    status,
+    status === 'verified' ? now : null,
+    actor.name || 'Compliance Admin',
+    status === 'rejected' ? (rejectionReason || 'Document could not be verified') : null,
+    now,
+    tenantId
+  );
+
+  db.prepare('UPDATE tenants SET kyc_status = ? WHERE id = ?').run(status, tenantId);
+  realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
+  return ok({ kycStatus: status });
 }
 
 // ── Menu ──────────────────────────────────────────────────────────────────────
@@ -474,124 +607,131 @@ export function moveCategory(actor, { tenantId, categoryId, direction }) {
 // ── Orders ────────────────────────────────────────────────────────────────────
 
 export function placeOrder({ tenantId, draft }) {
-  const tenant = db.prepare('SELECT * FROM tenants WHERE id = ?').get(tenantId);
-  if (!tenant) return fail('NOT_FOUND', 'Restaurant not found.');
-  if (!tenant.accepting_orders || tenant.status !== 'active') {
-    return fail('CLOSED', 'This restaurant is not taking orders right now.');
-  }
+  return withTransaction(() => {
+    const tenant = db.prepare('SELECT * FROM tenants WHERE id = ?').get(tenantId);
+    if (!tenant) return fail('NOT_FOUND', 'Restaurant not found.');
+    if (!tenant.accepting_orders || tenant.status !== 'active') {
+      return fail('CLOSED', 'This restaurant is not taking orders right now.');
+    }
 
-  // Calculate sequence code
-  const countRow = db.prepare('SELECT count(*) as count FROM orders WHERE tenant_id = ?').get(tenantId);
-  if ((tenant.plan === 'free' || tenant.plan === 'pilot') && countRow.count >= 25) {
-    return fail('PLAN_LIMIT', 'This restaurant has reached its 25 free pilot orders limit. Please contact them directly on WhatsApp.');
-  }
-  const seq = 1001 + countRow.count;
-  const orderId = `${tenant.code}-${seq}`;
-  const token = randomUUID();
+    // Anti-fraud gate: Restaurant must be KYC verified before accepting live public orders
+    if (tenant.kyc_status && tenant.kyc_status !== 'verified') {
+      return fail('KYC_REQUIRED', 'This restaurant is undergoing identity verification and cannot accept orders yet.');
+    }
 
-  // Validate items and compute server prices
-  let subtotal = 0;
-  const resolvedItems = [];
-  for (const line of draft.lines) {
-    const item = db.prepare('SELECT * FROM items WHERE id = ? AND tenant_id = ? AND is_available = 1').get(line.itemId, tenantId);
-    if (!item) return fail('UNAVAILABLE', 'One or more items in your cart is no longer available.');
+    // Atomic order sequence calculation under BEGIN IMMEDIATE
+    const countRow = db.prepare('SELECT count(*) as count FROM orders WHERE tenant_id = ?').get(tenantId);
+    if ((tenant.plan === 'free' || tenant.plan === 'pilot') && countRow.count >= 25) {
+      return fail('PLAN_LIMIT', 'This restaurant has reached its 25 free pilot orders limit. Please contact them directly on WhatsApp.');
+    }
+    const seq = 1001 + countRow.count;
+    const orderId = `${tenant.code}-${seq}`;
+    const token = randomUUID();
 
-    let lineUnitPrice = item.price;
-    // Calculate modifiers
-    if (line.modifiers && Array.isArray(line.modifiers)) {
-      for (const modName of line.modifiers) {
-        const modOpt = db.prepare(`
-          SELECT mo.price FROM modifier_options mo
-          JOIN modifier_groups mg ON mo.group_id = mg.id
-          WHERE mg.item_id = ? AND mo.name = ?
-        `).get(item.id, modName);
-        if (modOpt) lineUnitPrice += modOpt.price;
+    // Validate items and compute server prices
+    let subtotal = 0;
+    const resolvedItems = [];
+    for (const line of draft.lines) {
+      const item = db.prepare('SELECT * FROM items WHERE id = ? AND tenant_id = ? AND is_available = 1').get(line.itemId, tenantId);
+      if (!item) return fail('UNAVAILABLE', 'One or more items in your cart is no longer available.');
+
+      let lineUnitPrice = item.price;
+      // Calculate modifiers
+      if (line.modifiers && Array.isArray(line.modifiers)) {
+        for (const modName of line.modifiers) {
+          const modOpt = db.prepare(`
+            SELECT mo.price FROM modifier_options mo
+            JOIN modifier_groups mg ON mo.group_id = mg.id
+            WHERE mg.item_id = ? AND mo.name = ?
+          `).get(item.id, modName);
+          if (modOpt) lineUnitPrice += modOpt.price;
+        }
+      }
+
+      subtotal += lineUnitPrice * line.qty;
+      resolvedItems.push({
+        id: `${orderId}_${resolvedItems.length}`,
+        itemId: item.id,
+        name: item.name,
+        qty: line.qty,
+        unitPrice: lineUnitPrice,
+        modifiers: line.modifiers || [],
+        note: line.note || '',
+      });
+    }
+
+    if (tenant.min_order > 0 && subtotal < tenant.min_order) {
+      return fail('MIN_ORDER', `Minimum order is ₦${tenant.min_order.toLocaleString()}.`);
+    }
+
+    // Zone & delivery fee
+    let deliveryFee = 0;
+    let zoneName = null;
+    const tenantDeliveryMode = tenant.delivery_mode || 'zones';
+    if (draft.orderType === 'delivery') {
+      if (tenantDeliveryMode === 'free' || tenantDeliveryMode === 'pay_rider') {
+        deliveryFee = 0;
+      } else if (draft.zoneId) {
+        const zone = db.prepare('SELECT * FROM delivery_zones WHERE id = ? AND tenant_id = ?').get(draft.zoneId, tenantId);
+        if (zone) {
+          deliveryFee = zone.fee;
+          zoneName = zone.name;
+        }
+      } else {
+        deliveryFee = tenant.delivery_fee;
       }
     }
 
-    subtotal += lineUnitPrice * line.qty;
-    resolvedItems.push({
-      id: `${orderId}_${resolvedItems.length}`,
-      itemId: item.id,
-      name: item.name,
-      qty: line.qty,
-      unitPrice: lineUnitPrice,
-      modifiers: line.modifiers || [],
-      note: line.note || '',
-    });
-  }
+    const vat = Math.round(subtotal * tenant.vat_rate);
+    const total = subtotal + vat + deliveryFee;
 
-  if (tenant.min_order > 0 && subtotal < tenant.min_order) {
-    return fail('MIN_ORDER', `Minimum order is ₦${tenant.min_order.toLocaleString()}.`);
-  }
-
-  // Zone & delivery fee
-  let deliveryFee = 0;
-  let zoneName = null;
-  const tenantDeliveryMode = tenant.delivery_mode || 'zones';
-  if (draft.orderType === 'delivery') {
-    if (tenantDeliveryMode === 'free' || tenantDeliveryMode === 'pay_rider') {
-      deliveryFee = 0;
-    } else if (draft.zoneId) {
-      const zone = db.prepare('SELECT * FROM delivery_zones WHERE id = ? AND tenant_id = ?').get(draft.zoneId, tenantId);
-      if (zone) {
-        deliveryFee = zone.fee;
-        zoneName = zone.name;
-      }
-    } else {
-      deliveryFee = tenant.delivery_fee;
+    if (draft.paymentMethod === 'cash' && tenant.cod_cap > 0 && total > tenant.cod_cap) {
+      return fail('COD_LIMIT', `Cash orders are capped at ₦${tenant.cod_cap.toLocaleString()}.`);
     }
-  }
 
-  const vat = Math.round(subtotal * tenant.vat_rate);
-  const total = subtotal + vat + deliveryFee;
+    const now = Date.now();
+    const etaMinutes = draft.orderType === 'delivery' ? tenant.eta_delivery : tenant.eta_pickup;
 
-  if (draft.paymentMethod === 'cash' && tenant.cod_cap > 0 && total > tenant.cod_cap) {
-    return fail('COD_LIMIT', `Cash orders are capped at ₦${tenant.cod_cap.toLocaleString()}.`);
-  }
-
-  const now = Date.now();
-  const etaMinutes = draft.orderType === 'delivery' ? tenant.eta_delivery : tenant.eta_pickup;
-
-  db.prepare(`
-    INSERT INTO orders (
-      id, tenant_id, token, status, order_type, delivery_mode, customer_name, customer_phone, address, landmark,
-      zone_id, zone_name, payment_method, payment_status, payment_note, eta_minutes, subtotal, vat,
-      delivery_fee, total, note, created_at
-    ) VALUES (
-      ?, ?, ?, 'placed', ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, 'unpaid', ?, ?, ?, ?,
-      ?, ?, ?, ?
-    )
-  `).run(
-    orderId, tenantId, token, draft.orderType, tenantDeliveryMode, draft.customer.name, draft.customer.phone,
-    draft.address || '', draft.landmark || '', draft.zoneId || null, zoneName,
-    draft.paymentMethod, draft.paymentNote || null, etaMinutes, subtotal, vat,
-    deliveryFee, total, draft.note || '', now
-  );
-
-  for (const item of resolvedItems) {
     db.prepare(`
-      INSERT INTO order_items (id, order_id, item_id, name, qty, unit_price, modifiers, note)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO orders (
+        id, tenant_id, token, status, order_type, delivery_mode, customer_name, customer_phone, address, landmark,
+        zone_id, zone_name, payment_method, payment_status, payment_note, eta_minutes, subtotal, vat,
+        delivery_fee, total, note, created_at
+      ) VALUES (
+        ?, ?, ?, 'placed', ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, 'unpaid', ?, ?, ?, ?,
+        ?, ?, ?, ?
+      )
     `).run(
-      item.id, orderId, item.itemId, item.name, item.qty, item.unitPrice,
-      JSON.stringify(item.modifiers), item.note
+      orderId, tenantId, token, draft.orderType, tenantDeliveryMode, draft.customer.name, draft.customer.phone,
+      draft.address || '', draft.landmark || '', draft.zoneId || null, zoneName,
+      draft.paymentMethod, draft.paymentNote || null, etaMinutes, subtotal, vat,
+      deliveryFee, total, draft.note || '', now
     );
-  }
 
-  db.prepare(`
-    INSERT INTO order_events (order_id, kind, status, note, by, at)
-    VALUES (?, 'status', 'placed', 'Order placed', 'customer', ?)
-  `).run(orderId, now);
+    for (const item of resolvedItems) {
+      db.prepare(`
+        INSERT INTO order_items (id, order_id, item_id, name, qty, unit_price, modifiers, note)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        item.id, orderId, item.itemId, item.name, item.qty, item.unitPrice,
+        JSON.stringify(item.modifiers), item.note
+      );
+    }
 
-  const order = formatOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId));
+    db.prepare(`
+      INSERT INTO order_events (order_id, kind, status, note, by, at)
+      VALUES (?, 'status', 'placed', 'Order placed', 'customer', ?)
+    `).run(orderId, now);
 
-  // Push realtime update to kitchen
-  realtime.publish(`tenant:${tenantId}`, { event: 'orders.changed', tenantId });
-  realtime.publish(`order:${token}`, { event: 'order.changed', orderId, token });
+    const order = formatOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId));
 
-  return ok({ order });
+    // Push realtime update to kitchen
+    realtime.publish(`tenant:${tenantId}`, { event: 'orders.changed', tenantId });
+    realtime.publish(`order:${token}`, { event: 'order.changed', orderId, token });
+
+    return ok({ order });
+  });
 }
 
 export function getOrderByToken(token) {
@@ -674,93 +814,95 @@ export function listOrders(actor, { tenantId }) {
 }
 
 export function transition(actor, { orderId, action, ctx = {} }) {
-  const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
-  if (!o) return fail('NOT_FOUND', 'Order not found.');
+  return withTransaction(() => {
+    const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+    if (!o) return fail('NOT_FOUND', 'Order not found.');
 
-  const denied = authorize(actor, o.tenant_id, ['owner', 'manager', 'kitchen', 'platform_admin']);
-  if (denied) return denied;
+    const denied = authorize(actor, o.tenant_id, ['owner', 'manager', 'kitchen', 'platform_admin']);
+    if (denied) return denied;
 
-  const now = Date.now();
-  let nextStatus = o.status;
-  let eventNote = '';
+    const now = Date.now();
+    let nextStatus = o.status;
+    let eventNote = '';
 
-  if (action === 'accept') {
-    if (o.status !== 'placed') return fail('CONFLICT', 'Order is no longer waiting to be accepted.');
-    nextStatus = 'preparing';
-    eventNote = `Accepted by ${actor.name}`;
-  } else if (action === 'decline') {
-    if (o.status !== 'placed') return fail('CONFLICT', 'Order is no longer waiting to be accepted.');
-    nextStatus = 'cancelled';
-    eventNote = `Declined: ${ctx.reason || 'Restaurant busy'}`;
-  } else if (action === 'ready') {
-    if (o.status !== 'preparing') return fail('CONFLICT', 'Order is not in preparation.');
-    nextStatus = 'ready';
-    eventNote = `Marked ready by ${actor.name}`;
-  } else if (action === 'quick_pack') {
-    if (o.status !== 'placed') return fail('CONFLICT', 'Order is no longer waiting to be accepted.');
-    nextStatus = 'ready';
-    eventNote = `Packed directly (ready-to-serve) by ${actor.name}`;
-  } else if (action === 'dispatch') {
-    if (o.status !== 'ready') return fail('CONFLICT', 'Order is not ready for delivery.');
-    let riderId = ctx.riderId;
-    let riderName = ctx.riderName;
-    let riderPhone = ctx.riderPhone;
+    if (action === 'accept') {
+      if (o.status !== 'placed') return fail('CONFLICT', 'Order is no longer waiting to be accepted.');
+      nextStatus = 'preparing';
+      eventNote = `Accepted by ${actor.name}`;
+    } else if (action === 'decline') {
+      if (o.status !== 'placed') return fail('CONFLICT', 'Order is no longer waiting to be accepted.');
+      nextStatus = 'cancelled';
+      eventNote = `Declined: ${ctx.reason || 'Restaurant busy'}`;
+    } else if (action === 'ready') {
+      if (o.status !== 'preparing') return fail('CONFLICT', 'Order is not in preparation.');
+      nextStatus = 'ready';
+      eventNote = `Marked ready by ${actor.name}`;
+    } else if (action === 'quick_pack') {
+      if (o.status !== 'placed') return fail('CONFLICT', 'Order is no longer waiting to be accepted.');
+      nextStatus = 'ready';
+      eventNote = `Packed directly (ready-to-serve) by ${actor.name}`;
+    } else if (action === 'dispatch') {
+      if (o.status !== 'ready') return fail('CONFLICT', 'Order is not ready for delivery.');
+      let riderId = ctx.riderId;
+      let riderName = ctx.riderName;
+      let riderPhone = ctx.riderPhone;
 
-    if (riderId && riderId !== 'external') {
-      const rider = db.prepare('SELECT * FROM riders WHERE id = ? AND tenant_id = ? AND active = 1').get(riderId, o.tenant_id);
-      if (!rider) return fail('VALIDATION', 'Please pick an active rider.');
-      riderName = rider.name;
-      riderPhone = rider.phone;
+      if (riderId && riderId !== 'external') {
+        const rider = db.prepare('SELECT * FROM riders WHERE id = ? AND tenant_id = ? AND active = 1').get(riderId, o.tenant_id);
+        if (!rider) return fail('VALIDATION', 'Please pick an active rider.');
+        riderName = rider.name;
+        riderPhone = rider.phone;
+      } else {
+        riderId = 'external';
+        riderName = riderName || 'Dispatch Rider';
+        riderPhone = riderPhone || '';
+      }
+
+      nextStatus = 'out_for_delivery';
+      const deliveryToken = randomUUID();
+      db.prepare(`
+        INSERT INTO deliveries (order_id, token, rider_id, rider_name, rider_phone, status)
+        VALUES (?, ?, ?, ?, ?, 'dispatched')
+        ON CONFLICT(order_id) DO UPDATE SET token = excluded.token, rider_id = excluded.rider_id, rider_name = excluded.rider_name, rider_phone = excluded.rider_phone, status = 'dispatched', flag = null
+      `).run(o.id, deliveryToken, riderId, riderName, riderPhone);
+      eventNote = `Dispatched with ${riderName}`;
+    } else if (action === 'collected') {
+      if (o.status !== 'ready' && o.status !== 'preparing') return fail('CONFLICT', 'Order not ready.');
+      nextStatus = 'collected';
+      eventNote = `Collected by customer (${actor.name})`;
+      if (o.payment_method === 'cash') {
+        db.prepare("UPDATE orders SET payment_status = 'paid' WHERE id = ?").run(o.id);
+      }
+    } else if (action === 'delivered') {
+      nextStatus = 'delivered';
+      eventNote = `Delivered to customer (${actor.name})`;
+      if (o.payment_method === 'cash') {
+        db.prepare("UPDATE orders SET payment_status = 'paid' WHERE id = ?").run(o.id);
+      }
+      db.prepare("UPDATE deliveries SET status = 'delivered' WHERE order_id = ?").run(o.id);
+    } else if (action === 'cancel') {
+      nextStatus = 'cancelled';
+      eventNote = `Cancelled by restaurant: ${ctx.reason || 'Cancelled'}`;
     } else {
-      riderId = 'external';
-      riderName = riderName || 'Dispatch Rider';
-      riderPhone = riderPhone || '';
+      return fail('VALIDATION', 'Unknown transition action.');
     }
 
-    nextStatus = 'out_for_delivery';
-    const deliveryToken = randomUUID();
+    db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(nextStatus, o.id);
     db.prepare(`
-      INSERT INTO deliveries (order_id, token, rider_id, rider_name, rider_phone, status)
-      VALUES (?, ?, ?, ?, ?, 'dispatched')
-      ON CONFLICT(order_id) DO UPDATE SET token = excluded.token, rider_id = excluded.rider_id, rider_name = excluded.rider_name, rider_phone = excluded.rider_phone, status = 'dispatched', flag = null
-    `).run(o.id, deliveryToken, riderId, riderName, riderPhone);
-    eventNote = `Dispatched with ${riderName}`;
-  } else if (action === 'collected') {
-    if (o.status !== 'ready' && o.status !== 'preparing') return fail('CONFLICT', 'Order not ready.');
-    nextStatus = 'collected';
-    eventNote = `Collected by customer (${actor.name})`;
-    if (o.payment_method === 'cash') {
-      db.prepare("UPDATE orders SET payment_status = 'paid' WHERE id = ?").run(o.id);
+      INSERT INTO order_events (order_id, kind, status, note, by, at)
+      VALUES (?, 'status', ?, ?, ?, ?)
+    `).run(o.id, nextStatus, eventNote, actor.name, now);
+
+    const delivery = db.prepare('SELECT token FROM deliveries WHERE order_id = ?').get(o.id);
+
+    realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
+    realtime.publish(`order:${o.token}`, { event: 'order.changed', orderId: o.id, token: o.token });
+    if (delivery) {
+      realtime.publish(`delivery:${delivery.token}`, { event: 'delivery.changed', orderId: o.id, token: delivery.token });
     }
-  } else if (action === 'delivered') {
-    nextStatus = 'delivered';
-    eventNote = `Delivered to customer (${actor.name})`;
-    if (o.payment_method === 'cash') {
-      db.prepare("UPDATE orders SET payment_status = 'paid' WHERE id = ?").run(o.id);
-    }
-    db.prepare("UPDATE deliveries SET status = 'delivered' WHERE order_id = ?").run(o.id);
-  } else if (action === 'cancel') {
-    nextStatus = 'cancelled';
-    eventNote = `Cancelled by restaurant: ${ctx.reason || 'Cancelled'}`;
-  } else {
-    return fail('VALIDATION', 'Unknown transition action.');
-  }
 
-  db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(nextStatus, o.id);
-  db.prepare(`
-    INSERT INTO order_events (order_id, kind, status, note, by, at)
-    VALUES (?, 'status', ?, ?, ?, ?)
-  `).run(o.id, nextStatus, eventNote, actor.name, now);
-
-  const delivery = db.prepare('SELECT token FROM deliveries WHERE order_id = ?').get(o.id);
-
-  realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
-  realtime.publish(`order:${o.token}`, { event: 'order.changed', orderId: o.id, token: o.token });
-  if (delivery) {
-    realtime.publish(`delivery:${delivery.token}`, { event: 'delivery.changed', orderId: o.id, token: delivery.token });
-  }
-
-  return ok();
+    return ok();
+  });
 }
 
 export function resolveTransfer(actor, { orderId, received }) {
@@ -944,7 +1086,7 @@ function formatOrder(o) {
 
 export function login({ email, password }) {
   const s = db.prepare('SELECT * FROM staff WHERE email = ? AND active = 1').get(email.toLowerCase().trim());
-  if (!s || s.password !== password) {
+  if (!s || !verifyPassword(password, s.password)) {
     return fail('INVALID_CREDENTIALS', 'Email or password not recognised.');
   }
 
@@ -1001,13 +1143,14 @@ export function inviteStaff(actor, { tenantId, name, email, role, password }) {
   if (exists) return fail('CONFLICT', 'An account with this email already exists.', 'email');
 
   const id = `s-${randomBytes(4).toString('hex')}`;
-  const tempPassword = password || `pass-${randomBytes(4).toString('hex')}`;
+  const rawPassword = password || `pass-${randomBytes(4).toString('hex')}`;
+  const hashedPassword = hashPassword(rawPassword);
   db.prepare(`
     INSERT INTO staff (id, tenant_id, name, email, password, role, active, created_at)
     VALUES (?, ?, ?, ?, ?, ?, 1, ?)
-  `).run(id, tenantId, name.trim(), cleanEmail, tempPassword, role, Date.now());
+  `).run(id, tenantId, name.trim(), cleanEmail, hashedPassword, role, Date.now());
 
-  return ok({ member: { id, name: name.trim(), email: cleanEmail, role, active: true }, tempPassword });
+  return ok({ member: { id, name: name.trim(), email: cleanEmail, role, active: true }, tempPassword: rawPassword });
 }
 
 export function setStaffRole(actor, { staffId, role }) {
@@ -1045,7 +1188,7 @@ export function resetStaffPassword(actor, { staffId }) {
   const denied = authorize(actor, target.tenant_id, ['owner', 'platform_admin']);
   if (denied) return denied;
   const tempPassword = `pass-${randomBytes(4).toString('hex')}`;
-  db.prepare('UPDATE staff SET password = ? WHERE id = ?').run(tempPassword, staffId);
+  db.prepare('UPDATE staff SET password = ? WHERE id = ?').run(hashPassword(tempPassword), staffId);
   return ok({ tempPassword });
 }
 
@@ -1300,7 +1443,7 @@ export function createTenant(actor, { name, city, phone, ownerName, email, passw
   db.prepare(`
     INSERT INTO staff (id, tenant_id, name, email, password, role, active, created_at)
     VALUES (?, ?, ?, ?, ?, 'owner', 1, ?)
-  `).run(staffId, tenantId, ownerName.trim(), email.toLowerCase().trim(), password, now);
+  `).run(staffId, tenantId, ownerName.trim(), email.toLowerCase().trim(), hashPassword(password), now);
 
   // If upfront payment was made, record it
   if (amountPaid && Number(amountPaid) > 0) {
@@ -1351,7 +1494,7 @@ export function createPlatformStaff(actor, { name, email, password, role }) {
   db.prepare(`
     INSERT INTO staff (id, tenant_id, name, email, password, role, active, created_at)
     VALUES (?, NULL, ?, ?, ?, ?, 1, ?)
-  `).run(id, name.trim(), cleanEmail, password, role, now);
+  `).run(id, name.trim(), cleanEmail, hashPassword(password), role, now);
 
   return ok({ staff: { id, name: name.trim(), email: cleanEmail, role } });
 }
@@ -1742,7 +1885,7 @@ export function signupTenant(actor, { ownerName, email, password, restaurantName
   db.prepare(`
     INSERT INTO staff (id, tenant_id, name, email, password, role, active, created_at)
     VALUES (?, ?, ?, ?, ?, 'owner', 1, ?)
-  `).run(staffId, tenantId, ownerName.trim(), cleanEmail, password, now);
+  `).run(staffId, tenantId, ownerName.trim(), cleanEmail, hashPassword(password), now);
 
   const sessionToken = randomBytes(24).toString('hex');
   db.prepare('INSERT INTO sessions (token, staff_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
@@ -1808,7 +1951,7 @@ export function resetPassword({ token, newPassword }) {
     return fail('EXPIRED', 'This reset link has expired. Request a new one.');
   }
 
-  db.prepare('UPDATE staff SET password = ? WHERE id = ?').run(newPassword, reset.staff_id);
+  db.prepare('UPDATE staff SET password = ? WHERE id = ?').run(hashPassword(newPassword), reset.staff_id);
   db.prepare('DELETE FROM password_resets WHERE token = ?').run(token);
   return ok({ message: 'Password reset successfully. You can now sign in.' });
 }

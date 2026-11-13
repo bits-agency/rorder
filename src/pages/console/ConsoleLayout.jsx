@@ -18,7 +18,26 @@ export default function ConsoleLayout() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [logout] = useMutation('logout', { silent: true });
-  const [soundOn, setSoundOn] = useState(false); // browsers need a tap before audio may play
+  const [soundOn, setSoundOn] = useState(() => {
+    // Default to true unless explicitly turned off
+    try {
+      return localStorage.getItem('rorder.sound') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleSound = () => {
+    const next = !soundOn;
+    setSoundOn(next);
+    try {
+      localStorage.setItem('rorder.sound', next ? 'on' : 'off');
+    } catch {}
+    if (next) {
+      sounds.init();
+      sounds.playKitchenAlert();
+    }
+  };
   useDocumentMeta(`${tenant.name} · Console`, tenant.brandColor, tenant.logo);
   useNoIndex();
 
@@ -32,8 +51,12 @@ export default function ConsoleLayout() {
 
   useEffect(() => {
     if (!soundOn || newCount === 0) return undefined;
+    sounds.init();
     sounds.playKitchenAlert();
-    const id = setInterval(() => sounds.playKitchenAlert(), REALERT_MS);
+    const id = setInterval(() => {
+      sounds.init();
+      sounds.playKitchenAlert();
+    }, REALERT_MS);
     return () => clearInterval(id);
   }, [soundOn, newCount]);
 
@@ -66,7 +89,7 @@ export default function ConsoleLayout() {
       {tenant.status === 'suspended' && (
         <div className="banner banner-bad" role="alert">This restaurant is suspended, so customers cannot order. Contact rorder support to reactivate it.</div>
       )}
-      <Outlet context={{ tenant, orders, ordersLoading: ordersQuery.loading, ordersError: ordersQuery.error, refetchOrders: ordersQuery.refetch, soundOn, setSoundOn }} />
+      <Outlet context={{ tenant, orders, ordersLoading: ordersQuery.loading, ordersError: ordersQuery.error, refetchOrders: ordersQuery.refetch, soundOn, setSoundOn: toggleSound }} />
     </AppShell>
   );
 }

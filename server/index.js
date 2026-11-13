@@ -41,12 +41,50 @@ function parseCookies(req) {
   return list;
 }
 
+// Simple in-memory sliding window rate limiter for public endpoints
+const rateLimitMap = new Map();
+function checkRateLimit(ip, limit = 60, windowMs = 60000) {
+  const now = Date.now();
+  let record = rateLimitMap.get(ip);
+  if (!record || record.reset < now) {
+    record = { count: 0, reset: now + windowMs };
+    rateLimitMap.set(ip, record);
+  }
+  record.count += 1;
+  return record.count <= limit;
+}
+
+// Cleanup rate limit records periodically
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of rateLimitMap.entries()) {
+    if (v.reset < now) rateLimitMap.delete(k);
+  }
+}, 120000);
+
 const server = createServer(async (req, res) => {
-  // CORS
-  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+  const clientIp = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
+
+  // Rate limit protection (120 reqs/min per IP)
+  if (!checkRateLimit(clientIp, 120, 60000)) {
+    res.writeHead(429, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: false, code: 'RATE_LIMITED', error: 'Too many requests. Please slow down.' }));
+    return;
+  }
+
+  // CORS: allow credentials safely
+  const origin = req.headers.origin;
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  } else {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Idempotency-Key');
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
+
+  // Prevent proxies from caching private API responses
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
@@ -64,16 +102,36 @@ const server = createServer(async (req, res) => {
   const actor = handlers.getActorFromSession(sessionToken);
 
   // Realtime Events stream: /events
+  // Strict RLS: tenant channels require authenticated staff membership or platform admin
   if (url.pathname === '/events') {
     const tenantId = url.searchParams.get('tenantId');
     const orderToken = url.searchParams.get('orderToken');
     const deliveryToken = url.searchParams.get('deliveryToken');
 
     const channels = [];
-    if (tenantId) channels.push(`tenant:${tenantId}`);
+    if (tenantId) {
+      // Must be logged in staff for this tenant, or platform admin
+      const isAllowed = actor && (actor.role === 'platform_admin' || actor.tenantId === tenantId);
+      if (!isAllowed) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, code: 'FORBIDDEN', error: 'Access denied to tenant realtime stream.' }));
+        return;
+      }
+      channels.push(`tenant:${tenantId}`);
+    }
     if (orderToken) channels.push(`order:${orderToken}`);
     if (deliveryToken) channels.push(`delivery:${deliveryToken}`);
-    if (channels.length === 0) channels.push('*');
+
+    // Anonymous wildcard subscriptions are disallowed to prevent cross-tenant data leaks
+    if (channels.length === 0) {
+      if (actor && actor.role === 'platform_admin') {
+        channels.push('*');
+      } else {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, code: 'VALIDATION', error: 'Must subscribe to a specific order, delivery, or tenant channel.' }));
+        return;
+      }
+    }
 
     realtime.subscribe(req, res, channels);
     return;
@@ -81,6 +139,11 @@ const server = createServer(async (req, res) => {
 
   // File upload: POST /api/upload
   if (url.pathname === '/api/upload' && req.method === 'POST') {
+    if (!actor) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, code: 'UNAUTHORIZED', error: 'Must be logged in to upload assets.' }));
+      return;
+    }
     try {
       let body = '';
       req.on('data', (chunk) => { body += chunk; });
@@ -246,6 +309,8 @@ const server = createServer(async (req, res) => {
         else if (action === 'listTenantInvoices') result = handlers.listTenantInvoices(actor, args);
         else if (action === 'sendTestEmail') result = handlers.sendTestEmail(actor, args);
         else if (action === 'listEmailLogs') result = handlers.listEmailLogs(actor, args);
+        else if (action === 'submitOwnerKyc') result = handlers.submitOwnerKyc(actor, args);
+        else if (action === 'reviewTenantKyc') result = handlers.reviewTenantKyc(actor, args);
         else if (action === 'checkPhone') result = handlers.checkPhone(args);
         else if (action === 'isPhoneVerified') result = { ok: true, verified: handlers.isPhoneVerified(args.tenantId, args.phone) };
         else if (action === 'requestOtp') result = handlers.requestOtp(args);

@@ -23,6 +23,29 @@ function chaosRate() {
 }
 
 async function call(name, args = {}) {
+  // In real browser production mode (when VITE_DEMO_MODE is false), never fall back to mock localStorage
+  const isProduction = import.meta.env.VITE_DEMO_MODE === 'false' || import.meta.env.PROD;
+  if (typeof window !== 'undefined' && isProduction && import.meta.env.VITE_USE_MOCK !== 'true') {
+    try {
+      const res = await fetch(`/api/${name}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify(args),
+      });
+
+      // Valid API JSON responses
+      if (res.status >= 200 && res.status < 500) {
+        return await res.json();
+      }
+      return fail('SERVER_ERROR', 'Service temporarily unavailable. Please try again.');
+    } catch {
+      return fail('NETWORK', 'Unable to reach restaurant servers. Please check your internet connection.');
+    }
+  }
+
   // If in browser and not forced to mock-only mode, try real backend first
   if (typeof window !== 'undefined' && import.meta.env.VITE_USE_MOCK !== 'true') {
     try {

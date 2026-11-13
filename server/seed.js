@@ -18,6 +18,7 @@ export function seedDatabase(force = false) {
         DELETE FROM tenant_bank;
         DELETE FROM delivery_zones;
         DELETE FROM tenant_hours;
+        DELETE FROM tenant_kyc;
         DELETE FROM tenants;
         DELETE FROM phone_verifications;
         DELETE FROM sessions;
@@ -138,6 +139,26 @@ export function seedDatabase(force = false) {
     if (t.zones) {
       t.zones.forEach((z, i) => insertZone.run(z.id, t.id, z.name, z.fee, i));
     }
+
+    // Seed pilot tenants as verified for immediate testing
+    try {
+      db.prepare(`
+        INSERT INTO tenant_kyc (
+          tenant_id, nin_hash, nin_masked, owner_name, cac_number, status, provider, verified_at, verified_by, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, 'verified', 'system_seed', ?, 'system', ?, ?)
+        ON CONFLICT(tenant_id) DO NOTHING
+      `).run(
+        t.id,
+        `seed_hash_${t.id}`,
+        '*******9012',
+        t.name + ' Owner',
+        'RC-1234567',
+        now,
+        now,
+        now
+      );
+      db.prepare("UPDATE tenants SET kyc_status = 'verified' WHERE id = ?").run(t.id);
+    } catch {}
 
     if (t.bank) {
       const bankName = t.bank.bankName || (t.id === 't-afnah' ? 'Stanbic IBTC' : 'Zenith Bank');

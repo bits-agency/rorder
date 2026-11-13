@@ -53,7 +53,16 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
     expect(welcomeLog.subject).toContain('is live');
   });
 
-  it('Step 2: Owner sets Nigerian bank details, opens store, & selects "Pay Bikeman on Arrival" delivery mode', () => {
+  it('Step 2: Owner verifies NIN identity, sets Nigerian bank details, opens store, & selects "Pay Bikeman on Arrival" delivery mode', async () => {
+    // Owner completes regulatory NIN verification before opening store
+    const kycRes = await handlers.submitOwnerKyc(ownerActor, {
+      tenantId,
+      nin: '55667788990',
+      ownerName: 'Mama Put Owner',
+      dateOfBirth: '1988-02-14',
+    });
+    expect(kycRes.ok).toBe(true);
+
     const updateRes = handlers.updateTenant(ownerActor, {
       tenantId,
       patch: {

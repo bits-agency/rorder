@@ -16,6 +16,7 @@ export default function GoLive({ tenant }) {
     { done: sellable > 0, required: true, label: 'Add at least one dish to your menu', to: `${base}/menu` },
     { done: (tenant.address || '').trim().length >= 5, required: true, label: 'Add your restaurant address', to: `${base}/settings` },
     { done: !!tenant.bank?.accountNumber, required: true, label: 'Add bank details so customers can pay directly by transfer (0% fee)', to: `${base}/settings` },
+    { done: tenant.kycStatus === 'verified', required: true, label: tenant.kycStatus === 'verified' ? 'National Identity (NIN) verified' : 'Verify National Identity (NIN) to prevent fraud & activate ordering', to: `${base}/settings` },
     { done: (tenant.zones || []).length > 0, required: false, label: 'Set delivery areas and fees (or use one flat fee)', to: `${base}/settings` },
     { done: (tenant.riders || []).length > 0, required: false, label: 'Add a rider if you deliver', to: `${base}/riders` },
     { done: !!tenant.logo, required: false, label: 'Upload your restaurant logo', to: `${base}/settings` },

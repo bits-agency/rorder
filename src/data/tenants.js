@@ -134,6 +134,7 @@ const ZONES = {
 export const TENANT_DEFAULTS = {
   logo: '',
   status: 'active', // active | suspended
+  kycStatus: 'verified',
   closedOn: '', // 'YYYY-MM-DD' to close for one specific day without touching the schedule
   codCap: 0, // largest cash order allowed, in naira (0 = no limit)
   blockedPhones: [],

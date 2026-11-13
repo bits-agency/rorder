@@ -3,6 +3,24 @@
 class SoundEffects {
   constructor() {
     this.ctx = null;
+    this.isUnlocked = false;
+    this._attachGlobalUnlock();
+  }
+
+  _attachGlobalUnlock() {
+    if (typeof window === 'undefined') return;
+    const unlock = () => {
+      this.init();
+      if (this.ctx && this.ctx.state === 'running') {
+        this.isUnlocked = true;
+        window.removeEventListener('pointerdown', unlock);
+        window.removeEventListener('keydown', unlock);
+        window.removeEventListener('touchstart', unlock);
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    window.addEventListener('touchstart', unlock, { passive: true });
   }
 
   init() {
@@ -13,8 +31,16 @@ class SoundEffects {
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume();
+      this.ctx.resume().then(() => {
+        this.isUnlocked = true;
+      }).catch(() => {});
+    } else if (this.ctx && this.ctx.state === 'running') {
+      this.isUnlocked = true;
     }
+  }
+
+  isAudioReady() {
+    return !!(this.ctx && this.ctx.state === 'running');
   }
 
   playPop() {
@@ -75,23 +101,33 @@ class SoundEffects {
       if (!this.ctx) return;
       const now = this.ctx.currentTime;
       
-      // Professional kitchen chime (two-tone ding-dong)
-      const tones = [880, 1174.66]; // A5, D6
-      tones.forEach((freq, idx) => {
+      // Professional kitchen chime (three-pulse urgent ding-dong with harmonics)
+      const pulses = [
+        { freq: 880, start: 0, dur: 0.28 },
+        { freq: 1174.66, start: 0.16, dur: 0.45 },
+        { freq: 1318.51, start: 0.32, dur: 0.55 },
+      ];
+      pulses.forEach(({ freq, start, dur }) => {
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.value = freq;
+        osc.frequency.setValueAtTime(freq, now + start);
         
-        const start = now + (idx * 0.16);
-        gain.gain.setValueAtTime(0.2, start);
-        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.6);
+        gain.gain.setValueAtTime(0.3, now + start);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
 
         osc.connect(gain);
         gain.connect(this.ctx.destination);
-        osc.start(start);
-        osc.stop(start + 0.65);
+        osc.start(now + start);
+        osc.stop(now + start + dur + 0.05);
       });
+
+      // Hardware vibration on supported mobile/tablet devices
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try {
+          navigator.vibrate([200, 100, 200, 100, 300]);
+        } catch {}
+      }
     } catch {
       // Audio fallback
     }
