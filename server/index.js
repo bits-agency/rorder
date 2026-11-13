@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, createReadStream, statSync } from 'node:fs';
+import { join, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { seedDatabase } from './seed.js';
 import { realtime } from './realtime.js';
@@ -10,9 +10,40 @@ import { uploadImage } from './cloudinary.js';
 import { db } from './db.js';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
+const distDir = join(__dirname, '..', 'dist');
 const uploadsDir = join(__dirname, '..', 'public', 'uploads');
 if (!existsSync(uploadsDir)) {
   mkdirSync(uploadsDir, { recursive: true });
+}
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+};
+
+function serveFile(res, filePath, contentType, isImmutable = false) {
+  try {
+    const stat = statSync(filePath);
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Content-Length': stat.size,
+      'Cache-Control': isImmutable ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate',
+    });
+    createReadStream(filePath).pipe(res);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Ensure database is populated with starting data
@@ -339,6 +370,28 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ status: 'healthy', timestamp: Date.now() }));
     return;
+  }
+
+  // Serve static files from dist/ (React Single Page App)
+  if (existsSync(distDir)) {
+    const rawPath = decodeURIComponent(url.pathname);
+    const candidatePath = join(distDir, rawPath === '/' ? 'index.html' : rawPath.replace(/^\//, ''));
+
+    // Prevent directory traversal attacks
+    if (candidatePath.startsWith(distDir) && existsSync(candidatePath) && statSync(candidatePath).isFile()) {
+      const ext = extname(candidatePath).toLowerCase();
+      const mime = MIME_TYPES[ext] || 'application/octet-stream';
+      const isImmutable = candidatePath.includes('assets');
+      serveFile(res, candidatePath, mime, isImmutable);
+      return;
+    }
+
+    // SPA fallback: any deep route (e.g. /store/afnah-dutse, /console/kds) serves index.html
+    const indexPath = join(distDir, 'index.html');
+    if (existsSync(indexPath)) {
+      serveFile(res, indexPath, 'text/html; charset=utf-8', false);
+      return;
+    }
   }
 
   res.writeHead(404).end('Not found');
