@@ -38,6 +38,7 @@ function inWindow(w, minutes) {
 }
 
 function nextOpening(tenant, now) {
+  if (!tenant?.hours) return null;
   const minutes = minutesOfDay(now);
   for (let i = 0; i < 8; i += 1) {
     const ts = now + i * DAY_MS;
@@ -53,6 +54,7 @@ function nextOpening(tenant, now) {
 // Single source of truth for "can customers order right now?". The server applies the same
 // function when an order is placed, so a stale page can never slip an order through.
 export function openStatus(tenant, now = Date.now()) {
+  if (!tenant) return { open: false, reason: 'hours', message: 'Closed now.' };
   if (tenant.status === 'suspended') {
     return { open: false, reason: 'suspended', message: `${tenant.name} is not available right now.` };
   }
@@ -69,8 +71,8 @@ export function openStatus(tenant, now = Date.now()) {
   }
 
   const minutes = minutesOfDay(now);
-  const today = tenant.hours[dayKey(now)];
-  const prev = tenant.hours[dayKey(now - DAY_MS)];
+  const today = tenant.hours?.[dayKey(now)];
+  const prev = tenant.hours?.[dayKey(now - DAY_MS)];
   const openNow = (today && !today.closed && inWindow(today, minutes))
     || (prev && !prev.closed && isOvernight(prev) && minutes < toMinutes(prev.close));
   if (openNow) return { open: true };
@@ -79,8 +81,8 @@ export function openStatus(tenant, now = Date.now()) {
 }
 
 export function todayHoursLabel(tenant, now = Date.now()) {
-  const w = tenant.hours[dayKey(now)];
-  if (tenant.closedOn === todayISO(now) || !w || w.closed) return 'Closed today';
+  const w = tenant?.hours?.[dayKey(now)];
+  if (!w || tenant?.closedOn === todayISO(now) || w.closed) return 'Closed today';
   return `Today ${formatClock(w.open)} – ${formatClock(w.close)}`;
 }
 

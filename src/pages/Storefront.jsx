@@ -46,7 +46,9 @@ export default function Storefront() {
   const status = openStatus(tenant, now);
 
   // Delivery area: a single area is preselected; a stale saved choice is ignored.
-  const zoneId = tenant.zones.find((z) => z.id === form.zoneId)?.id ?? (tenant.zones.length === 1 ? tenant.zones[0].id : '');
+  const zones = tenant.zones || [];
+  const categories = tenant.categories || [];
+  const zoneId = zones.find((z) => z.id === form.zoneId)?.id ?? (zones.length === 1 ? zones[0].id : '');
   const subtotal = cart.reduce((s, l) => s + l.unitPrice * l.qty, 0);
   const totals = calcTotals(subtotal, tenant.vatRate, deliveryFeeFor(tenant, form.orderType, zoneId));
   const cartCount = cart.reduce((s, l) => s + l.qty, 0);
@@ -156,11 +158,11 @@ export default function Storefront() {
                 🚴 <b>Pay Bikeman on Arrival:</b> Delivery fare is separate and not charged on this food bill. You will pay your dispatch rider directly when they arrive.
               </div>
             )}
-            {tenant.zones.length > 0 && tenant.deliveryMode !== 'pay_rider' && tenant.deliveryMode !== 'free' && (
+            {zones.length > 0 && tenant.deliveryMode !== 'pay_rider' && tenant.deliveryMode !== 'free' && (
               <label className="field"><span>Delivery area</span>
                 <select className="select" value={zoneId} onChange={setField('zoneId')} aria-invalid={!!errors.zoneId}>
                   <option value="">Choose your area</option>
-                  {tenant.zones.map((z) => <option key={z.id} value={z.id}>{z.name} · {formatNaira(z.fee)}</option>)}
+                  {zones.map((z) => <option key={z.id} value={z.id}>{z.name} · {formatNaira(z.fee)}</option>)}
                 </select>
                 {errors.zoneId && <span className="error-text">{errors.zoneId}</span>}</label>
             )}
@@ -355,7 +357,7 @@ export default function Storefront() {
               {category !== 'all' && <button className="btn btn-outline btn-sm" onClick={() => setCategory('all')}>Show all</button>}
             </div>
             <div className="cat-row">
-              {tenant.categories.map((c, i) => {
+              {categories.map((c, i) => {
                 const inCat = items.filter((m) => m.categoryId === c.id);
                 if (inCat.length === 0) return null;
                 return (
@@ -379,7 +381,7 @@ export default function Storefront() {
 
           <section aria-labelledby="menu-h">
             <div className="section-head">
-              <h2 id="menu-h">{category === 'all' ? 'Full menu' : tenant.categories.find((c) => c.id === category)?.name}</h2>
+              <h2 id="menu-h">{category === 'all' ? 'Full menu' : (categories.find((c) => c.id === category)?.name || 'Category')}</h2>
               <span className="tiny">{visible.length} items</span>
             </div>
             {visible.length === 0 ? <div className="card empty"><b>Nothing matches your search.</b></div> : <DishGrid items={visible} onPick={setActiveItem} />}
@@ -400,7 +402,7 @@ export default function Storefront() {
                 </a>
               </p>
             )}
-            <p><a href={`tel:${tenant.phone.replace(/\s/g, '')}`}>Call {tenant.phone}</a></p>
+            {tenant.phone && <p><a href={`tel:${tenant.phone.replace(/\s/g, '')}`}>Call {tenant.phone}</a></p>}
             {tenant.whatsapp && <p><a href={`https://wa.me/${waNumber(tenant.whatsapp)}`} target="_blank" rel="noreferrer">Message on WhatsApp</a></p>}
             {tenant.instagram && (
               <p>
@@ -419,7 +421,7 @@ export default function Storefront() {
           </div>
           <dl className="hours-list">
             {DAYS.map((d) => {
-              const w = tenant.hours[d];
+              const w = tenant.hours?.[d] || { open: '09:00', close: '22:00', closed: false };
               return (
                 <div key={d} className={dayKey(now) === d ? 'today' : ''}>
                   <dt>{DAY_LABELS[d]}</dt>

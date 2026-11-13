@@ -59,17 +59,32 @@ export function authorize(actor, tenantId, roles = ['owner', 'manager', 'kitchen
 
 // ── Tenants ───────────────────────────────────────────────────────────────────
 
+export const DEFAULT_WEEKLY_HOURS = {
+  sun: { open: '09:00', close: '22:00', closed: false },
+  mon: { open: '09:00', close: '22:00', closed: false },
+  tue: { open: '09:00', close: '22:00', closed: false },
+  wed: { open: '09:00', close: '22:00', closed: false },
+  thu: { open: '09:00', close: '22:00', closed: false },
+  fri: { open: '09:00', close: '22:00', closed: false },
+  sat: { open: '09:00', close: '22:00', closed: false },
+};
+
+export function getTenantHours(tenantId) {
+  const rows = db.prepare('SELECT * FROM tenant_hours WHERE tenant_id = ?').all(tenantId);
+  const hours = { ...DEFAULT_WEEKLY_HOURS };
+  for (const h of rows) {
+    hours[h.dow] = { open: h.open, close: h.close, closed: !!h.closed };
+  }
+  return hours;
+}
+
 export function getTenantBySlug(slug) {
   const t = db.prepare('SELECT * FROM tenants WHERE slug = ? OR custom_domain = ?').get(slug, slug);
   if (!t) return fail('NOT_FOUND', 'Restaurant not found.');
 
-  const hoursRows = db.prepare('SELECT * FROM tenant_hours WHERE tenant_id = ?').all(t.id);
-  const hours = {};
-  for (const h of hoursRows) {
-    hours[h.dow] = { open: h.open, close: h.close, closed: !!h.closed };
-  }
-
+  const hours = getTenantHours(t.id);
   const zones = db.prepare('SELECT id, name, fee FROM delivery_zones WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
+  const categories = db.prepare('SELECT id, name FROM categories WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
   const bank = db.prepare('SELECT * FROM tenant_bank WHERE tenant_id = ?').get(t.id);
   const kyc = db.prepare('SELECT status, nin_masked, owner_name, cac_number, verified_at FROM tenant_kyc WHERE tenant_id = ?').get(t.id);
   const orderCount = db.prepare('SELECT count(*) as count FROM orders WHERE tenant_id = ?').get(t.id)?.count || 0;
@@ -104,7 +119,8 @@ export function getTenantBySlug(slug) {
       status: t.status,
       kycStatus: kyc?.status || t.kyc_status || 'unverified',
       bankTransferEnabled: !!(bank && bank.account_number),
-      zones,
+      zones: zones || [],
+      categories: categories || [],
       hours,
       instagram: t.instagram || null,
       tiktok: t.tiktok || null,
@@ -135,11 +151,7 @@ export function getTenantAdmin(actor, { tenantId }) {
   const t = db.prepare('SELECT * FROM tenants WHERE id = ?').get(tenantId);
   if (!t) return fail('NOT_FOUND', 'Tenant not found.');
 
-  const hoursRows = db.prepare('SELECT * FROM tenant_hours WHERE tenant_id = ?').all(t.id);
-  const hours = {};
-  for (const h of hoursRows) {
-    hours[h.dow] = { open: h.open, close: h.close, closed: !!h.closed };
-  }
+  const hours = getTenantHours(t.id);
 
   const zones = db.prepare('SELECT id, name, fee FROM delivery_zones WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
   const riders = db.prepare('SELECT id, name, phone, active FROM riders WHERE tenant_id = ?').all(t.id).map((r) => ({ ...r, active: !!r.active }));
@@ -1888,6 +1900,22 @@ export function signupTenant(actor, { ownerName, email, password, restaurantName
     INSERT INTO staff (id, tenant_id, name, email, password, role, active, created_at)
     VALUES (?, ?, ?, ?, ?, 'owner', 1, ?)
   `).run(staffId, tenantId, ownerName.trim(), cleanEmail, hashPassword(password), now);
+
+  // Initialize standard weekly opening hours (09:00 - 22:00)
+  const insertHour = db.prepare('INSERT OR IGNORE INTO tenant_hours (tenant_id, dow, open, close, closed) VALUES (?, ?, ?, ?, ?)');
+  for (const dow of ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']) {
+    insertHour.run(tenantId, dow, '09:00', '22:00', 0);
+  }
+
+  // Initialize starter categories
+  const insertCat = db.prepare('INSERT OR IGNORE INTO categories (id, tenant_id, name, sort) VALUES (?, ?, ?, ?)');
+  insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Main Dishes', 0);
+  insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Sides & Extras', 1);
+  insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Drinks', 2);
+
+  // Initialize standard delivery zone
+  db.prepare('INSERT OR IGNORE INTO delivery_zones (id, tenant_id, name, fee, sort) VALUES (?, ?, ?, ?, ?)')
+    .run(`z-${randomBytes(4).toString('hex')}`, tenantId, 'Standard / Citywide Delivery', 1500, 0);
 
   const sessionToken = randomBytes(24).toString('hex');
   db.prepare('INSERT INTO sessions (token, staff_id, created_at, expires_at) VALUES (?, ?, ?, ?)')

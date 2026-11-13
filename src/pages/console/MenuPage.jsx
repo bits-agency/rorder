@@ -20,10 +20,11 @@ export default function MenuPage() {
   const [moveItem] = useMutation('moveMenuItem');
 
   const canEdit = session.role !== 'kitchen';
+  const categories = tenant.categories || [];
   const items = query.data?.items ?? [];
   // Show items grouped the way customers see them: by category, in menu order.
-  const sections = [...tenant.categories, { id: '__none', name: 'Uncategorised' }]
-    .map((c) => ({ ...c, items: items.filter((m) => (m.categoryId === c.id) || (c.id === '__none' && !tenant.categories.some((x) => x.id === m.categoryId))) }))
+  const sections = [...categories, { id: '__none', name: 'Uncategorised' }]
+    .map((c) => ({ ...c, items: items.filter((m) => (m.categoryId === c.id) || (c.id === '__none' && !categories.some((x) => x.id === m.categoryId))) }))
     .filter((c) => c.items.length > 0);
 
   const save = async (item) => {
@@ -52,13 +53,13 @@ export default function MenuPage() {
             <span className="tiny">{items.filter((i) => i.isAvailable && !i.isHidden).length} of {items.length} items visible and in stock</span>
           </div>
           {canEdit && (
-            <button className="btn btn-primary btn-sm" onClick={() => setEditor({ item: null })} disabled={tenant.categories.length === 0}>
+            <button className="btn btn-primary btn-sm" onClick={() => setEditor({ item: null })} disabled={categories.length === 0}>
               <Plus size={15} /> Add item
             </button>
           )}
         </div>
         {!canEdit && <p className="tiny" style={{ marginBottom: 10 }}>Kitchen accounts can mark items sold out. Everything else is managed by a manager.</p>}
-        {canEdit && tenant.categories.length === 0 && <p className="banner banner-warn" style={{ marginBottom: 10 }}>Create a category below first, then add items.</p>}
+        {canEdit && categories.length === 0 && <p className="banner banner-warn" style={{ marginBottom: 10 }}>Create a category below first, then add items.</p>}
 
         {query.loading ? (
           <div style={{ display: 'grid', gap: 10 }} aria-busy="true">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} height={54} radius={14} />)}</div>
@@ -114,7 +115,7 @@ export default function MenuPage() {
 
       {canEdit && <CategoryManager tenant={tenant} itemCount={(id) => items.filter((m) => m.categoryId === id).length} />}
 
-      {editor && <ItemEditor item={editor.item} categories={tenant.categories} onSave={save} onDelete={remove} onClose={() => setEditor(null)} />}
+      {editor && <ItemEditor item={editor.item} categories={categories} onSave={save} onDelete={remove} onClose={() => setEditor(null)} />}
     </>
   );
 }
@@ -128,6 +129,7 @@ function CategoryManager({ tenant, itemCount }) {
   const [editing, setEditing] = useState(null);
   const [editName, setEditName] = useState('');
   const [error, setError] = useState('');
+  const categories = tenant.categories || [];
 
   const run = async (promise) => {
     const result = await promise;
@@ -138,7 +140,7 @@ function CategoryManager({ tenant, itemCount }) {
   return (
     <section className="card" style={{ display: 'grid', gap: 12, maxWidth: 600 }}>
       <h2 style={{ fontSize: '1.15rem' }}>Categories</h2>
-      {tenant.categories.map((c, i) => (
+      {categories.map((c, i) => (
         <div key={c.id} className="row">
           {editing === c.id ? (
             <form className="row-wrap" style={{ flex: 1, flexWrap: 'nowrap' }} onSubmit={async (e) => { e.preventDefault(); if (await run(rename({ tenantId: tenant.id, categoryId: c.id, name: editName }))) setEditing(null); }}>
@@ -151,7 +153,7 @@ function CategoryManager({ tenant, itemCount }) {
               <span><b>{c.name}</b> <span className="tiny">{itemCount(c.id)} item{itemCount(c.id) === 1 ? '' : 's'}</span></span>
               <span className="row-wrap" style={{ flexWrap: 'nowrap' }}>
                 <button className="icon-btn" disabled={i === 0} aria-label={`Move ${c.name} up`} onClick={() => move({ tenantId: tenant.id, categoryId: c.id, direction: 'up' })}><ArrowUp size={15} /></button>
-                <button className="icon-btn" disabled={i === tenant.categories.length - 1} aria-label={`Move ${c.name} down`} onClick={() => move({ tenantId: tenant.id, categoryId: c.id, direction: 'down' })}><ArrowDown size={15} /></button>
+                <button className="icon-btn" disabled={i === categories.length - 1} aria-label={`Move ${c.name} down`} onClick={() => move({ tenantId: tenant.id, categoryId: c.id, direction: 'down' })}><ArrowDown size={15} /></button>
                 <button className="btn btn-light btn-sm" onClick={() => { setEditing(c.id); setEditName(c.name); setError(''); }}>Rename</button>
                 <button className="icon-btn" aria-label={`Delete ${c.name}`} onClick={() => run(remove({ tenantId: tenant.id, categoryId: c.id }))}><Trash2 size={15} /></button>
               </span>

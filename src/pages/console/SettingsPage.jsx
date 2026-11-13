@@ -189,13 +189,14 @@ function ProfileTab({ tenant }) {
 
 function HoursTab({ tenant }) {
   const { save, pending, errors } = useSave(tenant);
-  const [hours, setHours] = useState(tenant.hours);
-  const [closedOn, setClosedOn] = useState(tenant.closedOn);
-  const [accepting, setAccepting] = useState(tenant.acceptingOrders);
+  const DEFAULT_HOURS = Object.fromEntries(DAYS.map((d) => [d, { open: '09:00', close: '22:00', closed: false }]));
+  const [hours, setHours] = useState(() => ({ ...DEFAULT_HOURS, ...(tenant.hours || {}) }));
+  const [closedOn, setClosedOn] = useState(tenant.closedOn || '');
+  const [accepting, setAccepting] = useState(!!tenant.acceptingOrders);
   const today = todayISO();
 
-  const setDay = (d, patch) => setHours((h) => ({ ...h, [d]: { ...h[d], ...patch } }));
-  const copyMonday = () => setHours((h) => Object.fromEntries(DAYS.map((d) => [d, { ...h.mon }])));
+  const setDay = (d, patch) => setHours((h) => ({ ...h, [d]: { ...(h[d] || { open: '09:00', close: '22:00', closed: false }), ...patch } }));
+  const copyMonday = () => setHours((h) => Object.fromEntries(DAYS.map((d) => [d, { ...(h.mon || { open: '09:00', close: '22:00', closed: false }) }])));
 
   return (
     <form className="card" style={{ display: 'grid', gap: 16, maxWidth: 720 }} onSubmit={(e) => { e.preventDefault(); save({ hours, closedOn, acceptingOrders: accepting }); }} noValidate>
@@ -207,21 +208,24 @@ function HoursTab({ tenant }) {
       <div>
         <div className="row"><b>Weekly schedule (Nigerian time)</b><button type="button" className="link-btn tiny" onClick={copyMonday}>Copy Monday to all days</button></div>
         <div className="hours-grid" role="group" aria-label="Weekly opening hours">
-          {DAYS.map((d) => (
-            <div key={d} className="hours-row">
-              <label className="row-wrap" style={{ flexWrap: 'nowrap', width: 130 }}>
-                <input type="checkbox" checked={!hours[d].closed} onChange={(e) => setDay(d, { closed: !e.target.checked })} aria-label={`${DAY_LABELS[d]} open`} />
-                <span>{DAY_LABELS[d]}</span>
-              </label>
-              {hours[d].closed ? <span className="tiny">Closed</span> : (
-                <span className="row-wrap" style={{ flexWrap: 'nowrap' }}>
-                  <input className="input" type="time" aria-label={`${DAY_LABELS[d]} opens`} value={hours[d].open} onChange={(e) => setDay(d, { open: e.target.value })} />
-                  <span className="tiny">to</span>
-                  <input className="input" type="time" aria-label={`${DAY_LABELS[d]} closes`} value={hours[d].close} onChange={(e) => setDay(d, { close: e.target.value })} />
-                </span>
-              )}
-            </div>
-          ))}
+          {DAYS.map((d) => {
+            const h = hours[d] || { open: '09:00', close: '22:00', closed: false };
+            return (
+              <div key={d} className="hours-row">
+                <label className="row-wrap" style={{ flexWrap: 'nowrap', width: 130 }}>
+                  <input type="checkbox" checked={!h.closed} onChange={(e) => setDay(d, { closed: !e.target.checked })} aria-label={`${DAY_LABELS[d]} open`} />
+                  <span>{DAY_LABELS[d]}</span>
+                </label>
+                {h.closed ? <span className="tiny">Closed</span> : (
+                  <span className="row-wrap" style={{ flexWrap: 'nowrap' }}>
+                    <input className="input" type="time" aria-label={`${DAY_LABELS[d]} opens`} value={h.open} onChange={(e) => setDay(d, { open: e.target.value })} />
+                    <span className="tiny">to</span>
+                    <input className="input" type="time" aria-label={`${DAY_LABELS[d]} closes`} value={h.close} onChange={(e) => setDay(d, { close: e.target.value })} />
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
         <p className="tiny" style={{ marginTop: 8 }}>A closing time earlier than the opening time means you stay open past midnight.</p>
         <FieldError errors={errors} name="hours" />
