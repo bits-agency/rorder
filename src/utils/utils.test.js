@@ -123,4 +123,11 @@ describe('domain and host routing', () => {
     expect(detectTenantHost('order.afnahkitchen.com')).toBe('order.afnahkitchen.com');
     expect(detectTenantHost('food.bukarestaurant.ng')).toBe('food.bukarestaurant.ng');
   });
+
+  it('recognizes staging and cloud platform hosting domains as main platform', () => {
+    expect(detectTenantHost('rorder-liwf.onrender.com')).toBeNull();
+    expect(detectTenantHost('rorder.onrender.com')).toBeNull();
+    expect(detectTenantHost('bamietechdev.web.app')).toBeNull();
+    expect(detectTenantHost('afnah.rorder.onrender.com')).toBe('afnah');
+  });
 });
