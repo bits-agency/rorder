@@ -109,7 +109,7 @@ export default function MenuPage() {
           ))
         )}
         <p className="tiny" style={{ marginTop: 12 }}>
-          Changes apply to new orders only. Storefront: <Link to={`/r/${tenant.slug}`} style={{ color: 'var(--brand-strong)', fontWeight: 600 }}>/r/{tenant.slug}</Link>
+          Changes apply to new orders only. Storefront: <Link to={`/restaurant/${tenant.slug}`} style={{ color: 'var(--brand-strong)', fontWeight: 600 }}>/restaurant/{tenant.slug}</Link>
         </p>
       </section>
 

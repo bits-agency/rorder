@@ -52,7 +52,7 @@ export default function Marketplace() {
         ) : (
           <div className="tenant-grid">
             {visible.map((t) => (
-              <Link key={t.id} to={`/r/${t.slug}`} className="tenant-card" style={themeStyle(t.brandColor)}>
+              <Link key={t.id} to={`/restaurant/${t.slug}`} className="tenant-card" style={themeStyle(t.brandColor)}>
                 <div className="tenant-cover"><img src={t.heroImage} alt="" loading="lazy" /></div>
                 <div className="tenant-info">
                   <h3>{t.name}</h3>

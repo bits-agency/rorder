@@ -6,7 +6,8 @@ import { useMutation } from '../api/react';
 import { useDocumentMeta } from '../utils/hooks';
 
 export default function OrderLookup() {
-  const { tenant } = useOutletContext();
+  const { tenant, basePath } = useOutletContext();
+  const base = basePath ?? `/restaurant/${tenant.slug}`;
   const navigate = useNavigate();
   const [lookupOrder, { pending }] = useMutation('lookupOrder', { silent: true });
 
@@ -39,7 +40,7 @@ export default function OrderLookup() {
     });
 
     if (result.ok && result.token) {
-      navigate(`/r/${tenant.slug}/order/${result.token}`);
+      navigate(`${base}/order/${result.token}`);
     } else {
       setError(result.error || 'Order not found. Check the code and last 4 digits.');
     }
@@ -49,7 +50,7 @@ export default function OrderLookup() {
     <AppShell tenant={tenant} title="Find your order">
       <div style={{ maxWidth: 480, margin: '20px auto', width: '100%' }}>
         <form className="card" onSubmit={submit} style={{ display: 'grid', gap: 16 }}>
-          <Link to={`/r/${tenant.slug}`} className="muted tiny" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+          <Link to={base || '/'} className="muted tiny" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
             <ArrowLeft size={14} /> Back to menu
           </Link>
           <div>

@@ -37,7 +37,19 @@ export default function MyOrders({ tenant, tokens, onClose, onNavigate }) {
         {orders.length === 0 && !query.loading && <p className="muted">Orders you place on this phone will appear here.</p>}
         <div style={{ display: 'grid', gap: 10 }}>
           {orders.map((o) => (
-            <Link key={o.token} to={`/r/${tenant.slug}/order/${o.token}`} onClick={onClose} className="my-order">
+            <Link
+              key={o.token}
+              to={`/restaurant/${tenant.slug}/order/${o.token}`}
+              onClick={(e) => {
+                if (onNavigate) {
+                  e.preventDefault();
+                  onNavigate(o.token);
+                } else {
+                  onClose();
+                }
+              }}
+              className="my-order"
+            >
               <span><b>{o.id}</b><span className="tiny"> · {timeAgo(o.createdAt)} · {formatNaira(o.total)}</span></span>
               <span className={`chip ${isClosed(o) ? (['cancelled', 'expired'].includes(o.status) ? 'chip-bad' : 'chip-ok') : 'chip-brand'}`}>{STATUS_LABELS[o.status]}</span>
             </Link>

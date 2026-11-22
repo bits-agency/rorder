@@ -152,7 +152,7 @@ export default function Signup() {
             {field('restaurantName', 'Restaurant name', { autoComplete: 'organization', placeholder: 'e.g. Mama Put Express' })}
             {form.restaurantName.trim().length >= 2 && (
               <p className="tiny" style={{ background: 'var(--brand-soft)', padding: '6px 10px', borderRadius: 8, color: 'var(--brand-strong)' }}>
-                Your online ordering link: <b>/r/{slugPreview(form.restaurantName) || 'your-restaurant'}</b>
+                Your online ordering link: <b>/restaurant/{slugPreview(form.restaurantName) || 'your-restaurant'}</b>
               </p>
             )}
             {field('city', 'City & State', { autoComplete: 'address-level2', placeholder: 'e.g. Ikeja, Lagos or Dutse' })}

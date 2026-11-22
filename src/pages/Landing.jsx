@@ -96,7 +96,7 @@ export default function Landing() {
               </p>
               <div className="mk-cta-row">
                 <Link to="/signup" className="btn btn-primary">Start your free pilot</Link>
-                {DEMO_MODE ? <Link to="/r/afnah-dutse" className="btn btn-outline">Try the live demo</Link> : <a href="#demo" className="btn btn-outline">Book a demo</a>}
+                {DEMO_MODE ? <Link to="/restaurant/afnah-dutse" className="btn btn-outline">Try the live demo</Link> : <a href="#demo" className="btn btn-outline">Book a demo</a>}
               </div>
               <div className="mk-trust">
                 <span><Check size={16} /> No commission per order</span>
@@ -244,7 +244,7 @@ export default function Landing() {
               <article className="mk-card mk-demo">
                 <h3 style={{ margin: 0 }}>1. Order as a customer</h3>
                 <p>Browse the menu, add dishes and place an order.</p>
-                <Link to="/r/afnah-dutse" className="btn btn-outline btn-sm" style={{ justifySelf: 'start' }}>Open the storefront</Link>
+                <Link to="/restaurant/afnah-dutse" className="btn btn-outline btn-sm" style={{ justifySelf: 'start' }}>Open the storefront</Link>
               </article>
               <article className="mk-card mk-demo">
                 <h3 style={{ margin: 0 }}>2. Run the kitchen</h3>

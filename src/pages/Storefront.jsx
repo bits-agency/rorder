@@ -20,7 +20,8 @@ const EMPTY_FORM = { orderType: 'delivery', name: '', phone: '', address: '', la
 const prefersReducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 export default function Storefront() {
-  const { tenant } = useOutletContext();
+  const { tenant, basePath } = useOutletContext();
+  const base = basePath ?? `/restaurant/${tenant.slug}`;
   const navigate = useNavigate();
   const railRef = useRef(null);
   useDocumentMeta(`${tenant.name} · Order online`, tenant.brandColor, tenant.logo);
@@ -127,7 +128,7 @@ export default function Storefront() {
       if (!prefersReducedMotion()) import('canvas-confetti').then((m) => m.default({ particleCount: 70, spread: 60, origin: { y: 0.7 } }));
       setCart([]);
       setTokens((prev) => [result.order.token, ...prev.filter((t) => t !== result.order.token)].slice(0, 20));
-      navigate(`/r/${tenant.slug}/order/${result.order.token}`);
+      navigate(`${base}/order/${result.order.token}`);
     } else if (result.code === 'OTP_REQUIRED') {
       setNeedsOtp(true);
     } else if (result.field) {
@@ -284,8 +285,8 @@ export default function Storefront() {
       title="Menu"
       search={{ value: query, onChange: setQuery, placeholder: 'Search the menu…' }}
       nav={[
-        { to: `/r/${tenant.slug}`, icon: LayoutGrid, label: 'Menu', end: true },
-        { to: `/r/${tenant.slug}/track`, icon: Search, label: 'Find order' },
+        { to: base || '/', icon: LayoutGrid, label: 'Menu', end: true },
+        { to: `${base}/track`, icon: Search, label: 'Find order' },
         { icon: Receipt, label: 'My orders', onClick: () => setShowOrders(true) },
         { icon: ShoppingBag, label: 'Cart', badge: cartCount > 0, onClick: scrollToCart },
       ]}
@@ -431,7 +432,7 @@ export default function Storefront() {
             })}
           </dl>
         </div>
-        <p className="tiny"><Link to="/privacy">Privacy notice</Link> · <Link to="/terms">Terms</Link> · <Link to={`/r/${tenant.slug}/staff`}>Staff sign in</Link> · Powered by rorder</p>
+        <p className="tiny"><Link to="/privacy">Privacy notice</Link> · <Link to="/terms">Terms</Link> · <Link to={`${base}/staff`}>Staff sign in</Link> · Powered by rorder</p>
       </section>
 
       {cartCount > 0 && (
@@ -442,7 +443,7 @@ export default function Storefront() {
       )}
 
       {activeItem && <ItemModal item={activeItem} onClose={() => setActiveItem(null)} onAdd={addToCart} />}
-      {showOrders && <MyOrders tenant={tenant} tokens={tokens} onClose={() => setShowOrders(false)} onNavigate={(token) => navigate(`/r/${tenant.slug}/order/${token}`)} />}
+      {showOrders && <MyOrders tenant={tenant} tokens={tokens} onClose={() => setShowOrders(false)} onNavigate={(token) => navigate(`${base}/order/${token}`)} />}
       {needsOtp && (
         <OtpModal tenantId={tenant.id} phone={form.phone.trim()} onClose={() => setNeedsOtp(false)}
           onVerified={() => { setNeedsOtp(false); submit(); }} />

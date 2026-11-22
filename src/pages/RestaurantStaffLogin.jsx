@@ -8,7 +8,8 @@ import { themeStyle } from '../utils/color';
 import { useDocumentMeta, useNoIndex } from '../utils/hooks';
 
 export default function RestaurantStaffLogin() {
-  const { tenant } = useOutletContext();
+  const { tenant, basePath } = useOutletContext();
+  const base = basePath ?? `/restaurant/${tenant.slug}`;
   const session = useSession();
   const navigate = useNavigate();
   const location = useLocation();
@@ -67,7 +68,7 @@ export default function RestaurantStaffLogin() {
         }}
       >
         <Link
-          to={`/r/${tenant.slug}`}
+          to={base || '/'}
           className="muted tiny"
           style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}
         >

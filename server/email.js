@@ -192,7 +192,7 @@ function emailShell(contentHtml) {
  * 1. Welcome Email
  */
 export async function sendWelcomeEmail({ to, ownerName, restaurantName, slug, tempPassword }) {
-  const storeUrl = `https://rorder.shop/r/${slug}`;
+  const storeUrl = `https://rorder.shop/restaurant/${slug}`;
   const loginUrl = `https://rorder.shop/staff/login`;
 
   const html = emailShell(`

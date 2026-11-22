@@ -438,7 +438,7 @@ export default function PlatformDashboard() {
                               <div>
                                 <b>{t.name}</b>
                                 <span className="tiny muted" style={{ display: 'block' }}>
-                                  {t.city} · /r/{t.slug}
+                                  {t.city} · /restaurant/{t.slug}
                                 </span>
                               </div>
                             </div>
@@ -487,7 +487,7 @@ export default function PlatformDashboard() {
                           <td style={{ padding: '10px', textAlign: 'right' }}>
                             <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                               <a
-                                href={`/r/${t.slug}`}
+                                href={`/restaurant/${t.slug}`}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="btn btn-outline btn-xs"
@@ -632,15 +632,15 @@ export default function PlatformDashboard() {
               </p>
 
               <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 8, padding: 14, fontSize: '0.88rem', display: 'grid', gap: 6 }}>
-                <div><b>Storefront URL:</b> <a href={`/r/${onboardSuccess.slug}`} target="_blank" rel="noreferrer">rorder.shop/r/{onboardSuccess.slug}</a></div>
-                <div><b>Staff Login:</b> <a href={`/r/${onboardSuccess.slug}/staff`} target="_blank" rel="noreferrer">rorder.shop/r/{onboardSuccess.slug}/staff</a></div>
+                <div><b>Storefront URL:</b> <a href={`/restaurant/${onboardSuccess.slug}`} target="_blank" rel="noreferrer">rorder.shop/restaurant/{onboardSuccess.slug}</a></div>
+                <div><b>Staff Login:</b> <a href={`/restaurant/${onboardSuccess.slug}/staff`} target="_blank" rel="noreferrer">rorder.shop/restaurant/{onboardSuccess.slug}/staff</a></div>
                 <div><b>Owner Email:</b> {onboardSuccess.ownerEmail}</div>
                 <div><b>Temporary Password:</b> <code style={{ background: '#f1f5f9', padding: '2px 6px', borderRadius: 4 }}>{onboardSuccess.tempPassword}</code></div>
               </div>
 
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 <a
-                  href={`https://wa.me/${onboardSuccess.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hello! Your restaurant ${onboardSuccess.name} is now live on rorder by BAMIETECH.\n\nYour Store Link: https://rorder.shop/r/${onboardSuccess.slug}\nYour Staff Login: https://rorder.shop/r/${onboardSuccess.slug}/staff\nLogin Email: ${onboardSuccess.ownerEmail}\nTemporary Password: ${onboardSuccess.tempPassword}\n\nSign in to review your menu and accept orders!`)}`}
+                  href={`https://wa.me/${onboardSuccess.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hello! Your restaurant ${onboardSuccess.name} is now live on rorder by BAMIETECH.\n\nYour Store Link: https://rorder.shop/restaurant/${onboardSuccess.slug}\nYour Staff Login: https://rorder.shop/restaurant/${onboardSuccess.slug}/staff\nLogin Email: ${onboardSuccess.ownerEmail}\nTemporary Password: ${onboardSuccess.tempPassword}\n\nSign in to review your menu and accept orders!`)}`}
                   target="_blank"
                   rel="noreferrer"
                   className="btn btn-primary btn-sm"

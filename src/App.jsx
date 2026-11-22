@@ -41,12 +41,20 @@ const RequireOwner = lazy(() => import('./pages/console/RequireRole').then((m) =
 // Resolves :slug to a restaurant once, so every customer page can rely on `tenant`.
 function TenantRoute({ forcedSlug }) {
   const { slug: routeSlug } = useParams();
+  const location = useLocation();
   const slug = forcedSlug || routeSlug;
   const query = useQuery('getTenantBySlug', { slug });
   if (query.loading) return <PageLoader label="Loading restaurant" />;
   if (query.error?.code === 'NOT_FOUND') return <NotFound what="restaurant" />;
   if (!query.data) return <ErrorState error={query.error} onRetry={query.refetch} />;
-  return <Outlet context={{ tenant: query.data.tenant }} />;
+
+  const basePath = forcedSlug
+    ? ''
+    : location.pathname.startsWith('/r/')
+      ? `/r/${slug}`
+      : `/restaurant/${slug}`;
+
+  return <Outlet context={{ tenant: query.data.tenant, basePath }} />;
 }
 
 // Staff may only open their own restaurant's console; platform admins may open any.
@@ -58,11 +66,11 @@ function StaffGuard() {
   const authorized = !!session && !!pub.data && (isPlatformStaff(session.role) || session.tenantId === pub.data.tenant.id);
   const admin = useQuery('getTenantAdmin', { tenantId: pub.data?.tenant.id }, { enabled: authorized });
 
-  if (!session) return <Navigate to={`/r/${slug}/staff`} replace state={{ from: location.pathname }} />;
+  if (!session) return <Navigate to={`/restaurant/${slug}/staff`} replace state={{ from: location.pathname }} />;
   if (pub.loading) return <PageLoader label="Opening console" />;
   if (pub.error?.code === 'NOT_FOUND') return <NotFound what="restaurant" />;
   if (!pub.data) return <ErrorState error={pub.error} onRetry={pub.refetch} />;
-  if (!authorized) return <Navigate to={session.tenantSlug ? `/staff/${session.tenantSlug}/orders` : `/r/${slug}/staff`} replace />;
+  if (!authorized) return <Navigate to={session.tenantSlug ? `/staff/${session.tenantSlug}/orders` : `/restaurant/${slug}/staff`} replace />;
   if (admin.loading) return <PageLoader label="Opening console" />;
   if (!admin.data) return <ErrorState error={admin.error} onRetry={admin.refetch} />;
   return <Outlet context={{ tenant: admin.data.tenant }} />;
@@ -99,6 +107,12 @@ export default function App() {
           <Route path="/terms" element={<Legal kind="terms" />} />
           <Route path="/restaurants" element={<Marketplace />} />
           <Route path="/r/:slug" element={<TenantRoute />}>
+            <Route index element={<Storefront />} />
+            <Route path="track" element={<OrderLookup />} />
+            <Route path="order/:token" element={<Tracker />} />
+            <Route path="staff" element={<RestaurantStaffLogin />} />
+          </Route>
+          <Route path="/restaurant/:slug" element={<TenantRoute />}>
             <Route index element={<Storefront />} />
             <Route path="track" element={<OrderLookup />} />
             <Route path="order/:token" element={<Tracker />} />

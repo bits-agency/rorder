@@ -20,7 +20,8 @@ const STEP_META = {
 };
 
 export default function Tracker() {
-  const { tenant } = useOutletContext();
+  const { tenant, basePath } = useOutletContext();
+  const base = basePath ?? `/restaurant/${tenant.slug}`;
   const { token } = useParams();
   const navigate = useNavigate();
   const { confirm, toast } = useFeedback();
@@ -36,7 +37,7 @@ export default function Tracker() {
   const [error, setError] = useState('');
 
   const nav = [
-    { to: `/r/${tenant.slug}`, icon: LayoutGrid, label: 'Menu', end: true },
+    { to: base || '/', icon: LayoutGrid, label: 'Menu', end: true },
     { icon: Receipt, label: 'My order', active: true, onClick: () => {} },
   ];
 
@@ -58,7 +59,7 @@ export default function Tracker() {
           <div className="card empty">
             <h2>We could not find that order</h2>
             <p>The link may be incomplete. Check the message you received, or call {tenant.name} on {tenant.phone}.</p>
-            <Link className="btn btn-primary" to={`/r/${tenant.slug}`}>Back to the menu</Link>
+            <Link className="btn btn-primary" to={base || '/'}>Back to the menu</Link>
           </div>
         ) : <ErrorState error={query.error} onRetry={query.refetch} />}
       </AppShell>
@@ -114,7 +115,7 @@ export default function Tracker() {
     }
     localStorage.setItem(`rorder.cart.${tenant.id}`, JSON.stringify(lines));
     if (lines.length < order.items.length) toast.info('Some dishes are no longer available and were left out.');
-    navigate(`/r/${tenant.slug}`);
+    navigate(base || '/');
   };
 
   const rail = (
