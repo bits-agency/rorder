@@ -1459,6 +1459,22 @@ export function createTenant(actor, { name, city, phone, ownerName, email, passw
     VALUES (?, ?, ?, ?, ?, 'owner', 1, ?)
   `).run(staffId, tenantId, ownerName.trim(), email.toLowerCase().trim(), hashPassword(password), now);
 
+  // Initialize standard weekly opening hours (09:00 - 22:00)
+  const insertHour = db.prepare('INSERT OR IGNORE INTO tenant_hours (tenant_id, dow, open, close, closed) VALUES (?, ?, ?, ?, ?)');
+  for (const dow of ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']) {
+    insertHour.run(tenantId, dow, '09:00', '22:00', 0);
+  }
+
+  // Initialize starter categories
+  const insertCat = db.prepare('INSERT OR IGNORE INTO categories (id, tenant_id, name, sort) VALUES (?, ?, ?, ?)');
+  insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Main Dishes', 0);
+  insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Sides & Extras', 1);
+  insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Drinks', 2);
+
+  // Initialize standard delivery zone
+  db.prepare('INSERT OR IGNORE INTO delivery_zones (id, tenant_id, name, fee, sort) VALUES (?, ?, ?, ?, ?)')
+    .run(`z-${randomBytes(4).toString('hex')}`, tenantId, 'Standard / Citywide Delivery', 1500, 0);
+
   // If upfront payment was made, record it
   if (amountPaid && Number(amountPaid) > 0) {
     const invId = `inv-${randomBytes(4).toString('hex')}`;

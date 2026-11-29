@@ -34,9 +34,11 @@ export default function Storefront() {
   const [activeItem, setActiveItem] = useState(null);
   const [showOrders, setShowOrders] = useState(false);
   const [needsOtp, setNeedsOtp] = useState(false);
-  const [cart, setCart] = useLocalState(`rorder.cart.${tenant.id}`, []);
-  const [tokens, setTokens] = useLocalState(`rorder.tokens.${tenant.id}`, []);
+  const [rawCart, setCart] = useLocalState(`rorder.cart.${tenant.id}`, []);
+  const [rawTokens, setTokens] = useLocalState(`rorder.tokens.${tenant.id}`, []);
   const [saved, setForm] = useLocalState(`rorder.contact.${tenant.id}`, EMPTY_FORM);
+  const cart = Array.isArray(rawCart) ? rawCart : [];
+  const tokens = Array.isArray(rawTokens) ? rawTokens : [];
   const [errors, setErrors] = useState({});
   const [placeOrder, { pending }] = useMutation('placeOrder', { silent: true });
 
@@ -104,7 +106,7 @@ export default function Storefront() {
     if (!PHONE_PATTERN.test(form.phone.trim())) next.phone = 'Enter a valid phone number.';
     if (form.orderType === 'delivery') {
       if (form.address.trim().length < 5) next.address = 'Enter your delivery address.';
-      if (tenant.zones.length > 0 && !zoneId && tenant.deliveryMode !== 'pay_rider' && tenant.deliveryMode !== 'free') next.zoneId = 'Choose your delivery area.';
+      if (zones.length > 0 && !zoneId && tenant.deliveryMode !== 'pay_rider' && tenant.deliveryMode !== 'free') next.zoneId = 'Choose your delivery area.';
     }
     setErrors(next);
     if (Object.keys(next).length) return;
@@ -251,7 +253,7 @@ export default function Storefront() {
         <div className="totals">
           <div><span>Subtotal</span><span>{formatNaira(totals.subtotal)}</span></div>
           <div><span>VAT ({(tenant.vatRate * 100).toFixed(1)}%)</span><span>{formatNaira(totals.vat)}</span></div>
-          <div><span>Delivery</span><span>{form.orderType === 'delivery' ? (tenant.deliveryMode === 'pay_rider' ? 'Pay rider on arrival' : tenant.zones.length > 0 && !zoneId ? 'Choose area' : totals.deliveryFee ? formatNaira(totals.deliveryFee) : 'Free') : 'Free'}</span></div>
+          <div><span>Delivery</span><span>{form.orderType === 'delivery' ? (tenant.deliveryMode === 'pay_rider' ? 'Pay rider on arrival' : zones.length > 0 && !zoneId ? 'Choose area' : totals.deliveryFee ? formatNaira(totals.deliveryFee) : 'Free') : 'Free'}</span></div>
           <div className="grand"><span>Total</span><span>{formatNaira(totals.total)}</span></div>
         </div>
         {!status.open && <p className="banner banner-warn" style={{ margin: 0 }}>{status.message} You can still browse the menu.</p>}

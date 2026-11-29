@@ -25,11 +25,12 @@ export function calcTotals(subtotal, vatRate, deliveryFee) {
 
 // Phone helpers shared by forms and the server.
 export const PHONE_PATTERN = /^\+?[\d\s()-]{10,}$/;
-export const phoneDigits = (phone) => phone.replace(/\D/g, '');
+export const phoneDigits = (phone) => String(phone ?? '').replace(/\D/g, '');
 export const samePhone = (a, b) => phoneDigits(a).slice(-10) === phoneDigits(b).slice(-10);
 
 // wa.me needs international digits without a plus; Nigerian local numbers start with 0.
 export function waNumber(phone) {
   const digits = phoneDigits(phone);
+  if (!digits) return '';
   return digits.startsWith('0') ? `234${digits.slice(1)}` : digits;
 }

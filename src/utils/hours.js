@@ -9,12 +9,15 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const wat = (ts) => new Date(ts + WAT_OFFSET_MS);
 
 const toMinutes = (hhmm) => {
+  if (!hhmm || typeof hhmm !== 'string' || !hhmm.includes(':')) return 0;
   const [h, m] = hhmm.split(':').map(Number);
-  return h * 60 + m;
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
 };
 
 export function formatClock(hhmm) {
+  if (!hhmm || typeof hhmm !== 'string' || !hhmm.includes(':')) return '--:--';
   const [h, m] = hhmm.split(':').map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return '--:--';
   const suffix = h >= 12 ? 'PM' : 'AM';
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${suffix}`;
 }
