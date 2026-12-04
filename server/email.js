@@ -25,11 +25,19 @@ if (SMTP_CONFIG.host && SMTP_CONFIG.auth?.user) {
       port: SMTP_CONFIG.port,
       secure: SMTP_CONFIG.secure,
       auth: SMTP_CONFIG.auth,
-      tls: { rejectUnauthorized: false },
     });
   } catch (err) {
     console.error('[Email] Failed to initialize SMTP transporter:', err);
   }
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 /**
@@ -180,7 +188,7 @@ function emailShell(contentHtml) {
     </div>
     <div class="footer">
       <p>rorder SaaS by BAMIETECH · Built for restaurants across Nigeria</p>
-      <p>Need support? WhatsApp our operations team at <a href="https://wa.me/${SUPPORT_WHATSAPP}">${SUPPORT_PHONE}</a></p>
+      <p>Need support? WhatsApp our operations team at <a href="https://wa.me/${escapeHtml(SUPPORT_WHATSAPP)}">${escapeHtml(SUPPORT_PHONE)}</a></p>
     </div>
   </div>
 </body>
@@ -188,26 +196,29 @@ function emailShell(contentHtml) {
   `.trim();
 }
 
+const APP_BASE_URL = (process.env.APP_BASE_URL || 'https://rorder.shop').replace(/\/+$/, '');
+
 /**
  * 1. Welcome Email
  */
 export async function sendWelcomeEmail({ to, ownerName, restaurantName, slug, tempPassword }) {
-  const storeUrl = `https://rorder.shop/restaurant/${slug}`;
-  const loginUrl = `https://rorder.shop/staff/login`;
+  const safeSlug = encodeURIComponent(String(slug || ''));
+  const storeUrl = `${APP_BASE_URL}/restaurant/${safeSlug}`;
+  const loginUrl = `${APP_BASE_URL}/staff/login`;
 
   const html = emailShell(`
-    <h2 style="color:#1c1917;margin-top:0;">Welcome to rorder, ${ownerName || 'Partner'}! 🎉</h2>
-    <p>Your restaurant <b>${restaurantName}</b> is successfully registered. You now have your own direct ordering storefront and a real-time kitchen console.</p>
+    <h2 style="color:#1c1917;margin-top:0;">Welcome to rorder, ${escapeHtml(ownerName || 'Partner')}! 🎉</h2>
+    <p>Your restaurant <b>${escapeHtml(restaurantName)}</b> is successfully registered. You now have your own direct ordering storefront and a real-time kitchen console.</p>
 
     <div class="card">
-      <div style="margin-bottom:8px;"><b>Store Link:</b> <a href="${storeUrl}">${storeUrl}</a></div>
-      <div style="margin-bottom:8px;"><b>Staff Portal:</b> <a href="${loginUrl}">${loginUrl}</a></div>
-      <div style="margin-bottom:8px;"><b>Login Email:</b> ${to}</div>
-      ${tempPassword ? `<div><b>Temporary Password:</b> <code style="background:#fff;padding:2px 6px;border-radius:4px;border:1px solid #fed7aa;">${tempPassword}</code></div>` : ''}
+      <div style="margin-bottom:8px;"><b>Store Link:</b> <a href="${escapeHtml(storeUrl)}">${escapeHtml(storeUrl)}</a></div>
+      <div style="margin-bottom:8px;"><b>Staff Portal:</b> <a href="${escapeHtml(loginUrl)}">${escapeHtml(loginUrl)}</a></div>
+      <div style="margin-bottom:8px;"><b>Login Email:</b> ${escapeHtml(to)}</div>
+      ${tempPassword ? `<div><b>Temporary Password:</b> <code style="background:#fff;padding:2px 6px;border-radius:4px;border:1px solid #fed7aa;">${escapeHtml(tempPassword)}</code></div>` : ''}
     </div>
 
     <div style="text-align:center;">
-      <a href="${loginUrl}" class="btn">Open Your Staff Console</a>
+      <a href="${escapeHtml(loginUrl)}" class="btn">Open Your Staff Console</a>
     </div>
 
     <h3 style="color:#1c1917;margin-bottom:8px;">3 Steps to Start Taking Orders:</h3>
@@ -232,17 +243,18 @@ export async function sendWelcomeEmail({ to, ownerName, restaurantName, slug, te
  * 2. Password Reset Email
  */
 export async function sendPasswordResetEmail({ to, name, resetLink }) {
+  const safeLink = escapeHtml(resetLink);
   const html = emailShell(`
     <h2 style="color:#1c1917;margin-top:0;">Password Reset Request</h2>
-    <p>Hi ${name || 'there'},</p>
-    <p>We received a request to reset the password for your rorder staff account (<b>${to}</b>).</p>
+    <p>Hi ${escapeHtml(name || 'there')},</p>
+    <p>We received a request to reset the password for your rorder staff account (<b>${escapeHtml(to)}</b>).</p>
 
     <div style="text-align:center;margin:28px 0;">
-      <a href="${resetLink}" class="btn">Reset My Password</a>
+      <a href="${safeLink}" class="btn">Reset My Password</a>
     </div>
 
     <p style="font-size:13px;color:#78716c;">This link is secure and valid for <b>1 hour</b>. If you did not make this request, you can safely ignore this email.</p>
-    <p style="font-size:12px;color:#a8a29e;word-break:break-all;">Direct link: <a href="${resetLink}">${resetLink}</a></p>
+    <p style="font-size:12px;color:#a8a29e;word-break:break-all;">Direct link: <a href="${safeLink}">${safeLink}</a></p>
   `);
 
   return sendEmail({
@@ -264,9 +276,9 @@ export async function sendTestEmail({ to }) {
     <p>This is a diagnostic test email dispatched from your <b>rorder by BAMIETECH</b> platform administration system.</p>
 
     <div class="card">
-      <div style="margin-bottom:6px;"><b>Recipient:</b> ${to}</div>
-      <div style="margin-bottom:6px;"><b>Timestamp (WAT):</b> ${nowStr}</div>
-      <div style="margin-bottom:6px;"><b>SMTP Host:</b> ${SMTP_CONFIG.host || 'Local Dev / Fallback Mock'}</div>
+      <div style="margin-bottom:6px;"><b>Recipient:</b> ${escapeHtml(to)}</div>
+      <div style="margin-bottom:6px;"><b>Timestamp (WAT):</b> ${escapeHtml(nowStr)}</div>
+      <div style="margin-bottom:6px;"><b>SMTP Host:</b> ${escapeHtml(SMTP_CONFIG.host || 'Resend HTTPS / Local Outbox')}</div>
       <div><b>Status:</b> All systems operational</div>
     </div>
 

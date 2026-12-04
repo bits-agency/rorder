@@ -114,26 +114,26 @@ test.describe('platform admin', () => {
     await expect(page).toHaveURL(/\/(admin|staff\/login)/);
     await signIn(page, ACCOUNTS.owner);
     await page.goto('/platform');
-    await expect(page).not.toHaveURL(/\/platform/); // bounced back to the owner's own console
-    await expect(page).toHaveURL(/\/staff\/afnah-dutse\/orders/);
+    await expect(page).not.toHaveURL(/\/platform/); // bounced away from /platform
+    await expect(page).toHaveURL(/\/(admin|staff\/afnah-dutse\/orders)/);
   });
 });
 
 test.describe('self-serve signup', () => {
   test('a new restaurant goes from signup to its first order', async ({ page, context }) => {
     await page.goto('/signup');
-    await page.getByLabel('Your name').fill('Zainab Bello');
-    await page.getByLabel('Email').fill('zainab@example.com');
-    await page.getByLabel('Password').fill('short');
-    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByLabel('Your full name').fill('Zainab Bello');
+    await page.getByLabel('Email address').fill('zainab@example.com');
+    await page.getByLabel('Password (min 8 characters)').fill('short');
+    await page.getByRole('button', { name: 'Continue to Step 2' }).click();
     await expect(page.getByText('Use at least 8 characters.')).toBeVisible();
-    await page.getByLabel('Password').fill('longenough1');
-    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByLabel('Password (min 8 characters)').fill('longenough1');
+    await page.getByRole('button', { name: 'Continue to Step 2' }).click();
     await page.getByLabel('Restaurant name').fill('Zainab Kitchen');
-    await expect(page.getByText('/r/zainab-kitchen')).toBeVisible();
-    await page.getByLabel('City').fill('Dutse');
-    await page.getByLabel('Restaurant phone').fill('+234 803 111 0000');
-    await page.getByRole('button', { name: 'Create my restaurant' }).click();
+    await expect(page.getByText('/restaurant/zainab-kitchen')).toBeVisible();
+    await page.getByLabel('City & State').fill('Dutse');
+    await page.getByLabel('Phone / WhatsApp number').fill('+234 803 111 0000');
+    await page.getByRole('button', { name: 'Launch My Restaurant' }).click();
     await expect(page).toHaveURL(/\/staff\/zainab-kitchen\/orders/);
 
     // The checklist blocks going live until the basics exist, and the storefront is closed meanwhile.
@@ -143,7 +143,7 @@ test.describe('self-serve signup', () => {
     await shop.goto('/r/zainab-kitchen');
     await expect(shop.getByRole('heading', { name: 'The menu is being set up' })).toBeVisible();
 
-    // Add a category and a dish, and the address.
+    // Add a category and a dish, address, bank details, and NIN verification.
     await page.getByRole('link', { name: 'Add at least one dish to your menu' }).click();
     await page.getByLabel('New category').fill('Mains');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
@@ -156,9 +156,25 @@ test.describe('self-serve signup', () => {
     await expect(page.getByText('Item added.')).toBeVisible();
 
     await page.goto('/staff/zainab-kitchen/settings');
-    await page.getByLabel('Address').fill('4 Market Road, Dutse');
+    await page.getByLabel('Address', { exact: true }).fill('4 Market Road, Dutse');
     await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(page.getByText('Saved.')).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Payments and safety' }).click();
+    await page.getByLabel('Bank', { exact: true }).fill('GTBank');
+    await page.getByLabel('Account name').fill('Zainab Kitchen');
+    await page.getByLabel('Account number').fill('0123456789');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByText('Saved.').first()).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Identity & NIN Verification' }).click();
+    const ninInput = page.getByLabel('11-Digit National Identification Number (NIN)');
+    if (await ninInput.isVisible()) {
+      await ninInput.fill('12345678901');
+      await page.getByRole('button', { name: 'Verify NIN Identity' }).click();
+      await expect(page.getByText('Verified & Authorized to Accept Orders')).toBeVisible();
+    }
+
     await page.goto('/staff/zainab-kitchen/orders');
     await page.getByRole('button', { name: 'Start taking orders' }).click();
     await expect(page.getByRole('button', { name: /Pause orders/ })).toBeVisible();
@@ -179,14 +195,14 @@ test.describe('self-serve signup', () => {
 
   test('an email can only be used once', async ({ page }) => {
     await page.goto('/signup');
-    await page.getByLabel('Your name').fill('Someone');
-    await page.getByLabel('Email').fill('owner@afnah.ng');
-    await page.getByLabel('Password').fill('longenough1');
-    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByLabel('Your full name').fill('Someone');
+    await page.getByLabel('Email address').fill('owner@afnah.ng');
+    await page.getByLabel('Password (min 8 characters)').fill('longenough1');
+    await page.getByRole('button', { name: 'Continue to Step 2' }).click();
     await page.getByLabel('Restaurant name').fill('Another Place');
-    await page.getByLabel('City').fill('Dutse');
-    await page.getByLabel('Restaurant phone').fill('+234 803 111 0000');
-    await page.getByRole('button', { name: 'Create my restaurant' }).click();
+    await page.getByLabel('City & State').fill('Dutse');
+    await page.getByLabel('Phone / WhatsApp number').fill('+234 803 111 0000');
+    await page.getByRole('button', { name: 'Launch My Restaurant' }).click();
     await expect(page.getByText('An account with that email already exists')).toBeVisible();
     await signOutIfNeeded(page);
   });

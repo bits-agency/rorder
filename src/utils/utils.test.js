@@ -129,5 +129,6 @@ describe('domain and host routing', () => {
     expect(detectTenantHost('rorder.onrender.com')).toBeNull();
     expect(detectTenantHost('bamietechdev.web.app')).toBeNull();
     expect(detectTenantHost('afnah.rorder.onrender.com')).toBe('afnah');
+    expect(detectTenantHost('rorder.partnerdomain.com', 'rorder.partnerdomain.com')).toBeNull();
   });
 });

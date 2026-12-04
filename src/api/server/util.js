@@ -25,11 +25,14 @@ export function actorOf(db) {
 }
 
 export const inScope = (actor, tenantId) =>
-  !!actor && (actor.role === 'platform_admin' || actor.tenantId === tenantId);
+  !!actor && (['platform_admin', 'super_admin', 'operations_onboarding', 'support_agent'].includes(actor.role) || actor.tenantId === tenantId);
 
 // Returns a failure result, or null when the actor may proceed.
 export function authorize(actor, tenantId, roles = STAFF_ROLES) {
   if (!actor) return fail('UNAUTHORIZED', 'Please sign in.');
+  if (['platform_admin', 'super_admin', 'operations_onboarding', 'support_agent'].includes(actor.role) && roles.includes('platform_admin')) {
+    return null;
+  }
   if (!roles.includes(actor.role)) return fail('FORBIDDEN', 'You are not allowed to do that.');
   if (tenantId !== undefined && !inScope(actor, tenantId)) return fail('FORBIDDEN', 'You are not allowed to do that.');
   return null;
@@ -52,7 +55,9 @@ export function publicTenant(t) {
     hours: t.hours, acceptingOrders: t.acceptingOrders, closedOn: t.closedOn, status: t.status,
     deliveryFee: t.deliveryFee, zones: t.zones, vatRate: t.vatRate, minOrder: t.minOrder,
     etaDelivery: t.etaDelivery, etaPickup: t.etaPickup, codCap: t.codCap, categories: t.categories,
-    bankTransferEnabled: !!(t.bank?.bankName && t.bank?.accountName && t.bank?.accountNumber),
+    bankTransferEnabled: !!(t.bank.bankName && t.bank.accountName && t.bank.accountNumber),
+    requireDeliveryOtp: Boolean(t.requireDeliveryOtp),
+    paystackTransferEnabled: Boolean(t.paystackTransferEnabled),
     instagram: t.instagram || null, tiktok: t.tiktok || null, story: t.story || null,
     googleMapsUrl: t.googleMapsUrl || null, customDomain: t.customDomain || null,
     plan: t.plan || 'free',

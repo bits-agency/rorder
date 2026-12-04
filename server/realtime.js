@@ -11,7 +11,6 @@ class RealtimeHub {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache, no-transform',
       'Connection': 'keep-alive',
-      'Access-Control-Allow-Origin': '*',
     });
 
     const client = {
@@ -38,6 +37,17 @@ class RealtimeHub {
       clearInterval(keepAlive);
       this.subscribers.delete(client);
     });
+  }
+
+  closeAll() {
+    for (const client of this.subscribers) {
+      try {
+        client.res.end();
+      } catch {
+        // ignore closed sockets
+      }
+    }
+    this.subscribers.clear();
   }
 
   publish(channel, data) {

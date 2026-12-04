@@ -1,6 +1,18 @@
 import { commit, getDb } from './db';
-import { ENDPOINTS, READ_ENDPOINTS } from './server';
-import { actorOf, fail } from './server/util';
+import { API_BASE_URL } from '../config';
+
+let _mockServer = null;
+async function getMockServer() {
+  if (_mockServer) return _mockServer;
+  const [srv, util] = await Promise.all([import('./server'), import('./server/util')]);
+  _mockServer = { ...srv, ...util };
+  return _mockServer;
+}
+
+const IS_PROD_HTTP = typeof window !== 'undefined' && import.meta.env.VITE_DEMO_MODE === 'false' && import.meta.env.VITE_USE_MOCK !== 'true';
+// In same-origin production deployments, rely strictly on the HttpOnly session cookie
+// instead of persisting bearer tokens in localStorage (mitigates XSS token exfiltration).
+const STORE_BEARER_TOKEN = !IS_PROD_HTTP || Boolean(API_BASE_URL);
 
 // The only door between the UI and the "server".
 // Connects to the real backend via fetch() against /api/<endpointName>,
@@ -63,7 +75,7 @@ function syncSessionState(name, data) {
       ...db,
       session: {
         staffId,
-        token: s.token || db.session?.token,
+        ...(STORE_BEARER_TOKEN ? { token: data.token || s.token || db.session?.token } : {}),
         createdAt: Date.now(),
       },
       staff: nextStaff,
@@ -77,16 +89,15 @@ function syncSessionState(name, data) {
 
 async function call(name, args = {}) {
   // In real browser production mode (when VITE_DEMO_MODE is false), never fall back to mock localStorage
-  const isProduction = import.meta.env.VITE_DEMO_MODE === 'false' || import.meta.env.PROD;
-  const sessionToken = getDb()?.session?.token;
+  const sessionToken = STORE_BEARER_TOKEN ? getDb()?.session?.token : undefined;
   const authHeaders = {
     'Content-Type': 'application/json',
     ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
   };
 
-  if (typeof window !== 'undefined' && isProduction && import.meta.env.VITE_USE_MOCK !== 'true') {
+  if (IS_PROD_HTTP) {
     try {
-      const res = await fetch(`/api/${name}`, {
+      const res = await fetch(`${API_BASE_URL}/api/${name}`, {
         method: 'POST',
         headers: authHeaders,
         credentials: 'include',
@@ -110,7 +121,7 @@ async function call(name, args = {}) {
   // If in browser and not forced to mock-only mode, try real backend first
   if (typeof window !== 'undefined' && import.meta.env.VITE_USE_MOCK !== 'true') {
     try {
-      const res = await fetch(`/api/${name}`, {
+      const res = await fetch(`${API_BASE_URL}/api/${name}`, {
         method: 'POST',
         headers: authHeaders,
         credentials: 'include',
@@ -131,6 +142,7 @@ async function call(name, args = {}) {
   }
 
   // Mock server fallback
+  const { ENDPOINTS, READ_ENDPOINTS, actorOf, fail } = await getMockServer();
   const read = READ_ENDPOINTS.has(name);
   if (LATENCY_MS > 0) await sleep(read ? LATENCY_MS / 2 : LATENCY_MS + Math.random() * LATENCY_MS);
   if (!read && Math.random() < chaosRate()) {
@@ -138,7 +150,9 @@ async function call(name, args = {}) {
   }
   try {
     const db = getDb();
-    const [next, result] = ENDPOINTS[name](db, actorOf(db), args, Date.now());
+    const fn = ENDPOINTS[name];
+    if (typeof fn !== 'function') return fail('NOT_FOUND', `Unknown API action: ${name}`);
+    const [next, result] = fn(db, actorOf(db), args, Date.now());
     if (next !== db) commit(next);
     return result;
   } catch (error) {
@@ -147,14 +161,21 @@ async function call(name, args = {}) {
   }
 }
 
-export const api = Object.fromEntries(Object.keys(ENDPOINTS).map((name) => [name, (args) => call(name, args)]));
+export const api = new Proxy({}, {
+  get(_, name) {
+    if (typeof name !== 'string' || name === 'then') return undefined;
+    return (args) => call(name, args);
+  },
+});
 
-// Server-side scheduler stand-in: expires orders nobody accepted in time (when running in mock mode)
+// Server-side scheduler stand-in: expires orders nobody accepted in time (only needed in mock/demo mode)
 if (typeof window !== 'undefined') {
-  const sweep = () => call('expireStaleOrders');
-  sweep();
-  setInterval(sweep, 15000);
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && sweep());
+  if (import.meta.env.VITE_DEMO_MODE !== 'false') {
+    const sweep = () => call('expireStaleOrders');
+    sweep();
+    setInterval(sweep, 15000);
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && sweep());
+  }
 
   // Rehydrate session from real backend on boot
   if (import.meta.env.VITE_USE_MOCK !== 'true') {

@@ -1,5 +1,11 @@
-export function detectTenantHost(hostname = typeof window !== 'undefined' ? window.location?.hostname : '') {
+export function detectTenantHost(hostname = typeof window !== 'undefined' ? window.location?.hostname : '', platformHostsEnv = import.meta.env?.VITE_PLATFORM_HOST) {
   if (!hostname || hostname === 'localhost' || hostname === '127.0.0.1') return null;
+
+  const extraHosts = String(platformHostsEnv || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (extraHosts.includes(hostname.toLowerCase())) return null;
 
   // Platform staging & cloud hosting domains (Render, Firebase, Vercel, Netlify)
   const isPlatformHosting =
@@ -22,11 +28,17 @@ export function detectTenantHost(hostname = typeof window !== 'undefined' ? wind
   if (localMatch && !['www', 'app', 'api', 'admin'].includes(localMatch[1])) {
     return localMatch[1];
   }
-  const rorderMatch = hostname.match(/^([a-z0-9-]+)\.rorder\.(ng|app|com|io)$/i);
+  const rorderMatch = hostname.match(/^([a-z0-9-]+)\.rorder\.(ng|shop|app|com|io)$/i);
   if (rorderMatch && !['www', 'app', 'api', 'admin'].includes(rorderMatch[1])) {
     return rorderMatch[1];
   }
-  if (!hostname.endsWith('rorder.ng') && !hostname.endsWith('rorder.com') && !hostname.endsWith('rorder.app') && !hostname.includes('localhost')) {
+  if (
+    !hostname.endsWith('rorder.ng') &&
+    !hostname.endsWith('rorder.shop') &&
+    !hostname.endsWith('rorder.com') &&
+    !hostname.endsWith('rorder.app') &&
+    !hostname.includes('localhost')
+  ) {
     return hostname;
   }
   return null;

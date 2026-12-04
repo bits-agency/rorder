@@ -36,8 +36,8 @@ test.describe('history and reports', () => {
     await staff.getByRole('button', { name: 'View as table' }).first().click();
     await expect(staff.getByRole('table').first()).toContainText('₦4,838');
 
-    const [download] = await Promise.all([staff.waitForEvent('download'), staff.getByRole('button', { name: 'Export CSV' }).click()]);
-    expect(download.suggestedFilename()).toMatch(/^sales-2026-10-26-to-2026-10-26\.csv$/);
+    const [download] = await Promise.all([staff.waitForEvent('download'), staff.getByRole('button', { name: 'Daily Sales CSV' }).click()]);
+    expect(download.suggestedFilename()).toMatch(/^daily-sales-2026-10-26-to-2026-10-26\.csv$/);
     expect(fs.readFileSync(await download.path(), 'utf8')).toMatch(/2026-10-26,\d+,4838/);
 
     // History: filter, open, and export orders; the formula is neutralised.

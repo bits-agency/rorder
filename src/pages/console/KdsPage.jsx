@@ -4,6 +4,7 @@ import {
   ArrowLeft, Check, ChefHat, Clock, Maximize2, Minimize2,
   PackageCheck, Volume2, VolumeX
 } from 'lucide-react';
+import { subscribeRealtimeChannel } from '../../api/db';
 import { useMutation, useQuery } from '../../api/react';
 import { sounds } from '../../utils/audio';
 import { useDocumentMeta, useNoIndex, useNow } from '../../utils/hooks';
@@ -22,6 +23,8 @@ export default function KdsPage() {
 
   useDocumentMeta(`${tenant.name} · Kitchen Display (KDS)`, tenant.brandColor, tenant.logo);
   useNoIndex();
+
+  useEffect(() => subscribeRealtimeChannel({ tenantId: tenant.id }), [tenant.id]);
 
   const ordersQuery = useQuery('listOrders', { tenantId: tenant.id });
   const [transition, { pending: transitioning }] = useMutation('transition');
@@ -538,14 +541,13 @@ export default function KdsPage() {
                       disabled={transitioning}
                       onClick={() => {
                         if (o.orderType === 'pickup') {
-                          transition({ orderId: o.id, action: 'collected' });
+                          transition({ orderId: o.id, action: 'collect' });
                         } else {
-                          // If auto-dispatch or pick rider
-                          const activeRider = tenant.riders.find((r) => r.active);
+                          const activeRider = (tenant.riders || []).find((r) => r.active);
                           if (activeRider) {
                             transition({ orderId: o.id, action: 'dispatch', ctx: { riderId: activeRider.id } });
                           } else {
-                            transition({ orderId: o.id, action: 'collected' });
+                            transition({ orderId: o.id, action: 'dispatch', ctx: { riderId: 'external' } });
                           }
                         }
                       }}

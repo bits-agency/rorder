@@ -155,8 +155,9 @@ export default function RidersPage() {
           <section className="card" style={{ display: 'grid', gap: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <label style={{ fontSize: '0.88rem', fontWeight: 700 }}>Select Shift Date:</label>
+                <label htmlFor="rider-shift-date" style={{ fontSize: '0.88rem', fontWeight: 700 }}>Select Shift Date:</label>
                 <input
+                  id="rider-shift-date"
                   type="date"
                   className="input"
                   style={{ width: 'auto', padding: '6px 10px', fontSize: '0.9rem' }}
@@ -179,7 +180,7 @@ export default function RidersPage() {
             <div className="stats" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
               <div className="stat">
                 <small>Total Cash Collected</small>
-                <b style={{ color: '#16a34a' }}>{formatNaira(totalCollected)}</b>
+                <b style={{ color: '#15803d' }}>{formatNaira(totalCollected)}</b>
                 <span className="tiny">{riderSummaries.reduce((s, r) => s + r.cashDeliveriesCount, 0)} cash drop(s)</span>
               </div>
               <div className="stat">
@@ -189,7 +190,7 @@ export default function RidersPage() {
               </div>
               <div className="stat">
                 <small>Pending with Riders</small>
-                <b style={{ color: totalPending > 0 ? '#ea580c' : '#16a34a' }}>{formatNaira(totalPending)}</b>
+                <b style={{ color: totalPending > 0 ? '#c2410c' : '#15803d' }}>{formatNaira(totalPending)}</b>
                 <span className="tiny">{totalPending > 0 ? 'Awaiting remittance' : 'All balanced'}</span>
               </div>
             </div>
@@ -264,7 +265,7 @@ export default function RidersPage() {
                           </div>
                           <div style={{ textAlign: 'right' }}>
                             <small className="muted" style={{ display: 'block', fontSize: '0.75rem' }}>Pending Remittance</small>
-                            <b style={{ fontSize: '0.95rem', color: cashPending > 0 ? '#ea580c' : '#16a34a' }}>
+                            <b style={{ fontSize: '0.95rem', color: cashPending > 0 ? '#c2410c' : '#15803d' }}>
                               {formatNaira(cashPending)}
                             </b>
                           </div>

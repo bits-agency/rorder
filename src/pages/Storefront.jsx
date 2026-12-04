@@ -57,11 +57,13 @@ export default function Storefront() {
   const cartCount = cart.reduce((s, l) => s + l.qty, 0);
 
   const cashAllowed = !(tenant.codCap > 0 && totals.total > tenant.codCap);
-  const transferAllowed = tenant.bankTransferEnabled;
+  const transferAllowed = !!tenant.bankTransferEnabled;
+  const cardAllowed = !!tenant.cardEnabled;
   let paymentMethod = form.paymentMethod;
-  if (paymentMethod === 'transfer' && !transferAllowed) paymentMethod = 'cash';
-  if (paymentMethod === 'cash' && !cashAllowed) paymentMethod = transferAllowed ? 'transfer' : 'card';
-  if (!paymentMethod) paymentMethod = cashAllowed ? 'cash' : transferAllowed ? 'transfer' : 'card';
+  if (paymentMethod === 'card' && !cardAllowed) paymentMethod = cashAllowed ? 'cash' : transferAllowed ? 'transfer' : '';
+  if (paymentMethod === 'transfer' && !transferAllowed) paymentMethod = cashAllowed ? 'cash' : cardAllowed ? 'card' : '';
+  if (paymentMethod === 'cash' && !cashAllowed) paymentMethod = transferAllowed ? 'transfer' : cardAllowed ? 'card' : '';
+  if (!paymentMethod) paymentMethod = cashAllowed ? 'cash' : transferAllowed ? 'transfer' : cardAllowed ? 'card' : '';
 
   const unavailable = cart.filter((l) => menu.data && !items.some((m) => m.id === l.itemId && m.isAvailable));
   const belowMin = cart.length > 0 && subtotal < tenant.minOrder;
@@ -187,11 +189,13 @@ export default function Storefront() {
               Bank transfer
             </button>
           )}
-          <button type="button" className={paymentMethod === 'card' ? 'on' : ''} aria-pressed={paymentMethod === 'card'} onClick={() => setForm((f) => ({ ...f, paymentMethod: 'card' }))}>
-            <CreditCard size={14} style={{ verticalAlign: -2 }} /> Card / Online
-          </button>
+          {cardAllowed && (
+            <button type="button" className={paymentMethod === 'card' ? 'on' : ''} aria-pressed={paymentMethod === 'card'} onClick={() => setForm((f) => ({ ...f, paymentMethod: 'card' }))}>
+              <CreditCard size={14} style={{ verticalAlign: -2 }} /> Card / Online
+            </button>
+          )}
         </div>
-        {!cashAllowed && <p className="tiny">Cash orders are limited to {formatNaira(tenant.codCap)}.{transferAllowed ? ' Please pay by bank transfer or card.' : ' Please pay by card.'}</p>}
+        {!cashAllowed && <p className="tiny">Cash orders are limited to {formatNaira(tenant.codCap)}.{transferAllowed ? ' Please pay by bank transfer.' : cardAllowed ? ' Please pay by card.' : ' Please reduce order size or call the restaurant.'}</p>}
         {paymentMethod === 'card' && <p className="tiny">Pay with card, Apple Pay, or USSD securely via Paystack after placing order.</p>}
         {paymentMethod === 'transfer' && (
           <label className="field"><span>Sender bank account name (for quick confirmation)</span>

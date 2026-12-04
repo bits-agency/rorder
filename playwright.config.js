@@ -25,7 +25,7 @@ export default defineConfig({
     command: 'npx vite build --outDir dist-e2e && npx vite preview --outDir dist-e2e --port 5180 --strictPort',
     url: 'http://localhost:5180',
     reuseExistingServer: !process.env.CI,
-    env: { VITE_MOCK_LATENCY_MS: '0', VITE_DEMO_MODE: 'true' },
+    env: { VITE_MOCK_LATENCY_MS: '0', VITE_DEMO_MODE: 'true', VITE_USE_MOCK: 'true' },
     timeout: 60_000,
   },
 });

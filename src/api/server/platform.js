@@ -166,6 +166,30 @@ export function signupTenant(db, actor, { ownerName, email, password, restaurant
   return [next, ok({ tenant: { id: tenant.id, slug, name }, session: byPlatform ? null : actorOf(next) })];
 }
 
+export function createTenant(db, actor, { name, city, phone, ownerName, email, password, plan, cycle, paymentMethod, amountPaid, reference, note }, now) {
+  const denied = authorize(actor, undefined, BILLING_ROLES);
+  if (denied) return [db, denied];
+  const [nextDb, res] = signupTenant(db, { ...actor, role: 'platform_admin' }, { ownerName, email, password, restaurantName: name, city, phone, plan, cycle }, now);
+  if (!res.ok) return [db, res];
+  if (Number(amountPaid) > 0) {
+    const inv = {
+      id: uid('inv-'),
+      tenantId: res.tenant.id,
+      plan: plan || 'free',
+      cycle: cycle || 'monthly',
+      amount: Number(amountPaid),
+      reference: reference || `PAY-${now}`,
+      paymentMethod: paymentMethod || 'bank_transfer',
+      status: 'paid',
+      recordedBy: actor.name || actor.email,
+      note: note || 'Initial subscription payment',
+      createdAt: now,
+    };
+    return [{ ...nextDb, invoices: [inv, ...(nextDb.invoices || [])] }, ok({ tenant: { ...res.tenant, plan: plan || 'free' } })];
+  }
+  return [nextDb, ok({ tenant: { ...res.tenant, plan: plan || 'free' } })];
+}
+
 // ── BAMIETECH Internal Team Management ────────────────────────────────────────────────
 
 export function listPlatformStaff(db, actor) {

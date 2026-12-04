@@ -420,6 +420,8 @@ function PaymentsTab({ tenant }) {
   const [d, setD] = useState({
     bankName: tenant.bank.bankName, accountName: tenant.bank.accountName, accountNumber: tenant.bank.accountNumber,
     vatPct: String(+(tenant.vatRate * 100).toFixed(2)), codCap: String(tenant.codCap), blocked: tenant.blockedPhones.join('\n'),
+    requireDeliveryOtp: Boolean(tenant.requireDeliveryOtp),
+    paystackTransferEnabled: Boolean(tenant.paystackTransferEnabled),
   });
   const set = (k) => (e) => setD((x) => ({ ...x, [k]: e.target.value }));
 
@@ -430,6 +432,8 @@ function PaymentsTab({ tenant }) {
       vatRate: d.vatPct === '' ? NaN : Number(d.vatPct) / 100,
       codCap: d.codCap === '' ? NaN : Number(d.codCap),
       blockedPhones: d.blocked.split('\n').map((l) => l.trim()).filter(Boolean),
+      requireDeliveryOtp: d.requireDeliveryOtp,
+      paystackTransferEnabled: d.paystackTransferEnabled,
     });
   };
 
@@ -453,6 +457,33 @@ function PaymentsTab({ tenant }) {
         <label className="field"><span>Blocked phone numbers (one per line)</span>
           <textarea className="textarea" rows={3} value={d.blocked} onChange={set('blocked')} /><FieldError errors={errors} name="blockedPhones" /></label>
         <p className="tiny">Orders from these numbers are refused. The customer is told to call you, not that they are blocked.</p>
+      </div>
+      <div style={{ display: 'grid', gap: 10, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+        <b>Delivery &amp; automated transfer checks</b>
+        <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', fontSize: '0.9rem' }}>
+          <input
+            type="checkbox"
+            checked={d.requireDeliveryOtp}
+            onChange={(e) => setD((x) => ({ ...x, requireDeliveryOtp: e.target.checked }))}
+            style={{ marginTop: 3 }}
+          />
+          <span>
+            <b>Require 4-digit customer delivery PIN</b>
+            <span className="tiny muted" style={{ display: 'block' }}>Riders must enter the 4-digit PIN shown on the customer’s live tracker before marking an order delivered.</span>
+          </span>
+        </label>
+        <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', fontSize: '0.9rem' }}>
+          <input
+            type="checkbox"
+            checked={d.paystackTransferEnabled}
+            onChange={(e) => setD((x) => ({ ...x, paystackTransferEnabled: e.target.checked }))}
+            style={{ marginTop: 3 }}
+          />
+          <span>
+            <b>Allow Paystack instant bank transfer verification</b>
+            <span className="tiny muted" style={{ display: 'block' }}>Let transfer customers generate a one-time Paystack account that confirms automatically once paid (requires Paystack key).</span>
+          </span>
+        </label>
       </div>
       <Actions pending={pending} errors={errors} />
     </form>

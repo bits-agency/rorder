@@ -40,7 +40,7 @@ export function placeOrder(db, _actor, { tenantId, draft }, now) {
   if (!isStr(customer?.name, 2, 80)) return [db, fail('VALIDATION', 'Enter your name.', 'name')];
   if (!PHONE_PATTERN.test(String(customer?.phone ?? '').trim())) return [db, fail('VALIDATION', 'Enter a valid phone number.', 'phone')];
   if (!['delivery', 'pickup'].includes(orderType)) return [db, fail('VALIDATION', 'Choose delivery or pickup.')];
-  if (!['cash', 'transfer'].includes(paymentMethod)) return [db, fail('VALIDATION', 'Choose a payment method.')];
+  if (!['cash', 'transfer', 'card'].includes(paymentMethod)) return [db, fail('VALIDATION', 'Choose a payment method.')];
   if (paymentMethod === 'transfer' && !tenant.bank.accountNumber) return [db, fail('VALIDATION', 'Bank transfer is not available at this restaurant.')];
   if (tenant.blockedPhones.some((p) => samePhone(p, customer.phone))) {
     return [db, fail('BLOCKED', 'We cannot take this order online. Please call the restaurant.')];
@@ -172,6 +172,33 @@ export function markTransferSent(db, _actor, { token, note }, now) {
   })), ok()];
 }
 
+export function initializePayment(db, _actor, { orderToken, channel = 'card' }) {
+  const order = db.orders.find((o) => o.token === orderToken);
+  if (!order) return [db, fail('NOT_FOUND', 'Order not found.')];
+  const reference = `mock-ref-${Date.now()}`;
+  if (channel === 'bank_transfer') {
+    return [db, ok({
+      mode: 'bank_transfer',
+      reference,
+      bankName: 'Wema Bank (Paystack Instant)',
+      accountName: 'Rorder Instant Checkout',
+      accountNumber: '9912345678',
+      amount: order.total,
+    })];
+  }
+  return [db, ok({ reference })];
+}
+
+export function verifyPayment(db, _actor, { orderToken }, now) {
+  const order = db.orders.find((o) => o.token === orderToken);
+  if (!order) return [db, fail('NOT_FOUND', 'Order not found.')];
+  return [withOrder(db, order.id, (o) => ({
+    ...o,
+    payment: { ...o.payment, status: 'paid' },
+    history: [...o.history, event(o.status, 'Payment verified via mock gateway', 'paystack', now, 'event')],
+  })), ok({ paid: true })];
+}
+
 // ── Staff ─────────────────────────────────────────────────────────────────────────────
 
 export function listOrders(db, actor, { tenantId }) {
@@ -202,9 +229,10 @@ export function transition(db, actor, { orderId, action, ctx = {} }, now) {
   const { rule } = check;
   return [withOrder(db, orderId, (o) => {
     let note = rule.note;
-    let { payment, delivery } = o;
+    let { payment, delivery, deliveryOtp } = o;
     if (action === 'dispatch') {
       note = `Dispatched with ${rider.name}`;
+      deliveryOtp = String(Math.floor(1000 + Math.random() * 9000));
       delivery = { token: crypto.randomUUID(), riderId: rider.id, riderName: rider.name, riderPhone: rider.phone, status: 'assigned' };
     }
     if (action === 'cancel' || action === 'decline') note = `${action === 'decline' ? 'Declined' : 'Cancelled'}: ${ctx.reason.trim()}`;
@@ -212,7 +240,7 @@ export function transition(db, actor, { orderId, action, ctx = {} }, now) {
       payment = { ...payment, status: 'paid' };
     }
     if (action === 'deliver' && delivery) delivery = { ...delivery, status: 'delivered' };
-    return { ...o, status: rule.to, payment, delivery, history: [...o.history, event(rule.to, note, actor.name, now)] };
+    return { ...o, status: rule.to, deliveryOtp, payment, delivery, history: [...o.history, event(rule.to, note, actor.name, now)] };
   }), ok()];
 }
 
@@ -252,18 +280,25 @@ export function getRiderJob(db, _actor, { token }) {
       riderName: order.delivery.riderName,
       deliveryStatus: order.delivery.status,
       flag: order.delivery.flag ?? null,
+      requireDeliveryOtp: Boolean(tenant?.requireDeliveryOtp),
     },
   })];
 }
 
-export function riderAction(db, _actor, { token, action }, now) {
+export function riderAction(db, _actor, { token, action, deliveryOtp }, now) {
   const order = db.orders.find((o) => o.delivery?.token === token);
   if (!order) return [db, fail('NOT_FOUND', 'This delivery link is not valid.')];
   if (isClosed(order)) return [db, fail('CONFLICT', 'This delivery is already closed.')];
   if (order.status !== 'out_for_delivery') return [db, fail('CONFLICT', 'This order is not out for delivery.')];
+  const tenant = db.tenants.find((t) => t.id === order.tenantId);
   const name = order.delivery.riderName;
 
   if (action === 'delivered') {
+    if (tenant?.requireDeliveryOtp && order.deliveryOtp) {
+      if (String(deliveryOtp ?? '').trim() !== String(order.deliveryOtp)) {
+        return [db, fail('INVALID_PIN', 'Ask the customer for the 4-digit delivery PIN shown on their order tracker.', 'deliveryOtp')];
+      }
+    }
     return [withOrder(db, order.id, (o) => ({
       ...o,
       status: 'delivered',

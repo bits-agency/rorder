@@ -1,6 +1,7 @@
-import { validateSchedule } from '../../utils/hours';
+import { todayISO, validateSchedule } from '../../utils/hours';
 import { PHONE_PATTERN, phoneDigits } from '../../utils/pricing';
 import { isHexColor } from '../../utils/color';
+import { PLANS as CANONICAL_PLANS } from '../../data/plans';
 import { MANAGERS, authorize, fail, isInt, isStr, ok, publicTenant, uid } from './util';
 
 export function getTenantBySlug(db, _actor, { slug }) {
@@ -46,6 +47,8 @@ const FIELDS = {
   etaPickup: (v) => isInt(v, 5, 240) || 'Pickup time must be 5 to 240 minutes.',
   codCap: (v) => isInt(v, 0, 10_000_000) || 'Cash limit must be a whole number, or 0 for no limit.',
   blockedPhones: (v) => (Array.isArray(v) && v.length <= 200 && v.every((p) => PHONE_PATTERN.test(p))) || 'Enter valid phone numbers.',
+  requireDeliveryOtp: (v) => typeof v === 'boolean' || 'Invalid delivery PIN setting.',
+  paystackTransferEnabled: (v) => typeof v === 'boolean' || 'Invalid Paystack transfer setting.',
   bank: (v) => {
     const any = v && (v.bankName || v.accountName || v.accountNumber);
     if (!any) return true;
@@ -174,11 +177,53 @@ export function moveCategory(db, actor, { tenantId, categoryId, direction }) {
   }), ok()];
 }
 
-export const PLANS = [
-  { id: 'pilot', name: 'Free Pilot', price: 0, orderLimit: 50, features: ['Up to 50 orders / month', 'Storefront ordering link', 'Kitchen Board alerts', 'Standard rider links'] },
-  { id: 'growth', name: 'Growth', price: 15000, orderLimit: 'Unlimited', features: ['Unlimited orders', 'Custom brand colour & logo', 'WhatsApp Rider Links', 'Sales Reports & CSV Export', 'Unlimited staff accounts'] },
-  { id: 'pro', name: 'Pro / Multi-Station', price: 30000, orderLimit: 'Unlimited', features: ['Everything in Growth', 'Dedicated Account Manager', 'Multiple Kitchen Station Boards', 'Priority WhatsApp Support'] },
-];
+export const PLANS = CANONICAL_PLANS;
+
+export function listRiders(db, actor, { tenantId }) {
+  const denied = authorize(actor, tenantId, MANAGERS);
+  if (denied) return [db, denied];
+  const tenant = db.tenants.find((t) => t.id === tenantId);
+  return tenant ? [db, ok({ riders: tenant.riders || [] })] : [db, fail('NOT_FOUND', 'Restaurant not found.')];
+}
+
+export function saveRider(db, actor, { tenantId, rider }) {
+  const denied = authorize(actor, tenantId, MANAGERS);
+  if (denied) return [db, denied];
+  if (!isStr(rider?.name, 2, 60)) return [db, fail('VALIDATION', 'Enter the rider’s name.', 'name')];
+  if (!PHONE_PATTERN.test(String(rider?.phone ?? '').trim())) return [db, fail('VALIDATION', 'Enter a valid phone number.', 'phone')];
+  const id = rider.id || uid('r-');
+  const nextRider = { id, name: rider.name.trim(), phone: rider.phone.trim(), active: rider.active !== false };
+  return [{
+    ...db,
+    tenants: db.tenants.map((t) => {
+      if (t.id !== tenantId) return t;
+      const riders = t.riders || [];
+      const exists = riders.some((r) => r.id === id);
+      return { ...t, riders: exists ? riders.map((r) => (r.id === id ? nextRider : r)) : [...riders, nextRider] };
+    }),
+  }, ok({ rider: nextRider })];
+}
+
+export function deleteRider(db, actor, { tenantId, riderId }) {
+  const denied = authorize(actor, tenantId, MANAGERS);
+  if (denied) return [db, denied];
+  return [{
+    ...db,
+    tenants: db.tenants.map((t) => (t.id === tenantId ? { ...t, riders: (t.riders || []).filter((r) => r.id !== riderId) } : t)),
+  }, ok()];
+}
+
+export function saveCategory(db, actor, { tenantId, category }) {
+  const denied = authorize(actor, tenantId, MANAGERS);
+  if (denied) return [db, denied];
+  const id = category?.id || uid('c-');
+  const name = String(category?.name || '').trim();
+  if (!isStr(name, 2, 40)) return [db, fail('VALIDATION', 'Category name must be 2 to 40 characters.', 'name')];
+  return [setCats(db, tenantId, (cats) => {
+    const exists = cats.some((c) => c.id === id);
+    return exists ? cats.map((c) => (c.id === id ? { ...c, name } : c)) : [...cats, { id, name }];
+  }), ok()];
+}
 
 export function getBillingInfo(db, actor, { tenantId }) {
   const denied = authorize(actor, tenantId, ['owner', 'platform_admin']);
@@ -186,11 +231,11 @@ export function getBillingInfo(db, actor, { tenantId }) {
   const t = db.tenants.find((x) => x.id === tenantId);
   if (!t) return [db, fail('NOT_FOUND', 'Tenant not found.')];
   return [db, ok({
-    plan: t.plan || 'pilot',
+    plan: t.plan || 'free',
     subscriptionStatus: t.subscriptionStatus || 'active',
     trialEndsAt: t.trialEndsAt,
     renewsAt: t.subscriptionRenewsAt,
-    invoices: t.invoices || [],
+    invoices: (db.invoices || []).filter((i) => i.tenantId === tenantId),
     plans: PLANS,
   })];
 }
@@ -200,11 +245,13 @@ export function subscribePlan(db, actor, { tenantId, plan, reference }, now) {
   if (denied) return [db, denied];
   const selectedPlan = PLANS.find((p) => p.id === plan);
   if (!selectedPlan) return [db, fail('VALIDATION', 'Invalid plan.')];
+  const price = selectedPlan.prices?.monthly || 0;
   const renewsAt = new Date(now + 30 * 86400000).toISOString();
-  const inv = selectedPlan.price > 0 ? [{ id: `inv-${uid()}`, amount: selectedPlan.price, plan, reference: reference || `sub-${uid()}`, status: 'paid', createdAt: now }] : [];
+  const inv = price > 0 ? [{ id: `inv-${uid()}`, tenantId, amount: price, plan, reference: reference || `sub-${uid()}`, status: 'paid', createdAt: now }] : [];
   const next = {
     ...db,
     tenants: db.tenants.map((t) => (t.id === tenantId ? { ...t, plan, subscriptionStatus: 'active', subscriptionRenewsAt: renewsAt, invoices: [...inv, ...(t.invoices || [])] } : t)),
+    invoices: [...inv, ...(db.invoices || [])],
   };
   return [next, ok(getBillingInfo(next, actor, { tenantId })[1])];
 }
@@ -216,7 +263,8 @@ export function getRiderReconciliation(db, actor, { tenantId, date }) {
   if (!tenant) return [db, fail('NOT_FOUND', 'Tenant not found.')];
 
   const riders = tenant.riders || [];
-  const startOfDay = date ? new Date(date).setHours(0, 0, 0, 0) : new Date().setHours(0, 0, 0, 0);
+  const targetIso = /^\d{4}-\d\d-\d\d$/.test(String(date || '')) ? String(date) : todayISO();
+  const startOfDay = Date.parse(`${targetIso}T00:00:00+01:00`);
   const endOfDay = startOfDay + 86400000;
 
   const orders = (db.orders || []).filter((o) => o.tenantId === tenantId && o.createdAt >= startOfDay && o.createdAt < endOfDay);
@@ -302,24 +350,26 @@ export function remitRiderCash(db, actor, { tenantId, riderId, orderIds, note },
 
 // ── Regulatory KYC (NIN Verification) ────────────────────────────────────────────────
 
-export function submitOwnerKyc(db, actor, { tenantId, nin, fullName }) {
-  const denied = authorize(actor, tenantId, ['owner']);
+export function submitOwnerKyc(db, actor, { tenantId, nin, ownerName, fullName }) {
+  const denied = authorize(actor, tenantId, ['owner', 'platform_admin']);
   if (denied) return [db, denied];
   const tenant = db.tenants.find((t) => t.id === tenantId);
   if (!tenant) return [db, fail('NOT_FOUND', 'Tenant not found.')];
 
+  const resolvedName = String(ownerName || fullName || '').trim();
   const cleanNin = String(nin ?? '').trim();
   if (!/^\d{11}$/.test(cleanNin)) {
     return [db, fail('INVALID_NIN', 'NIN must be exactly 11 numeric digits.', 'nin')];
   }
 
-  const nextTenants = db.tenants.map((t) => (t.id === tenantId ? { ...t, kycStatus: 'verified', kyc_status: 'verified', ownerName: fullName || t.ownerName } : t));
+  const nextTenants = db.tenants.map((t) => (t.id === tenantId ? { ...t, kycStatus: 'verified', kyc_status: 'verified', ownerName: resolvedName || t.ownerName } : t));
   return [{ ...db, tenants: nextTenants }, ok({ kycStatus: 'verified', message: 'NIN identity verified successfully.' })];
 }
 
-export function reviewTenantKyc(db, actor, { tenantId, decision }) {
-  if (actor?.kind !== 'platform') return [db, fail('FORBIDDEN', 'Platform admin access required.')];
-  const status = decision === 'approve' ? 'verified' : 'rejected';
-  const nextTenants = db.tenants.map((t) => (t.id === tenantId ? { ...t, kycStatus: status, kyc_status: status } : t));
-  return [{ ...db, tenants: nextTenants }, ok({ status })];
+export function reviewTenantKyc(db, actor, { tenantId, status, decision }) {
+  const denied = authorize(actor, undefined, ['platform_admin']);
+  if (denied) return [db, denied];
+  const nextStatus = status || (decision === 'approve' ? 'verified' : 'rejected');
+  const nextTenants = db.tenants.map((t) => (t.id === tenantId ? { ...t, kycStatus: nextStatus, kyc_status: nextStatus } : t));
+  return [{ ...db, tenants: nextTenants }, ok({ kycStatus: nextStatus, status: nextStatus })];
 }

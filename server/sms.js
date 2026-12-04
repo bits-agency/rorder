@@ -41,8 +41,11 @@ export async function sendSms({ to, message, senderId = 'RORDER' }) {
     }
   }
 
-  // Fallback simulator for development and local testing
-  console.log(`[SMS Simulator] [To: +${normalizedTo}] "${message}"`);
+  // Fallback simulator for development and local testing (redact message body outside dev)
+  if (process.env.NODE_ENV !== 'production') {
+    const maskedPhone = normalizedTo.length > 4 ? `***${normalizedTo.slice(-4)}` : '****';
+    console.log(`[SMS Simulator] Dispatched verification SMS to ${maskedPhone}`);
+  }
   return { ok: true, simulated: true };
 }
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle, CheckCircle2, CreditCard, ExternalLink, LayoutGrid, LogOut, Mail, MessageCircle,
@@ -9,6 +9,8 @@ import Modal from '../components/Modal';
 import { useFeedback } from '../components/feedback';
 import { Skeleton } from '../components/PageLoader';
 import { ErrorState } from '../components/QueryState';
+import { subscribeRealtimeChannel } from '../api/db';
+import { brandTokens } from '../utils/color';
 import { useMutation, useQuery, useSession } from '../api/react';
 import { formatNaira } from '../utils/pricing';
 import { timeAgo } from '../utils/orders';
@@ -30,6 +32,8 @@ export default function PlatformDashboard() {
   useDocumentMeta('BAMIETECH Platform Administration · rorder');
   useNoIndex();
 
+  useEffect(() => subscribeRealtimeChannel({ wildcard: true }), []);
+
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'onboard' | 'billing' | 'support' | 'team'
   const role = session?.role || 'support_agent';
 
@@ -44,6 +48,7 @@ export default function PlatformDashboard() {
   const [logout] = useMutation('logout', { silent: true });
   const [setStatus] = useMutation('setTenantStatus');
   const [setPlan] = useMutation('setTenantPlan');
+  const [reviewKyc] = useMutation('reviewTenantKyc');
   const [setLeadStatus] = useMutation('setLeadStatus');
   const [createStaff, { pending: creatingStaff }] = useMutation('createPlatformStaff', { silent: true });
   const [deleteStaff] = useMutation('deletePlatformStaff');
@@ -141,6 +146,24 @@ export default function PlatformDashboard() {
     const result = await setStatus({ tenantId: row.tenant.id, status: suspend ? 'suspended' : 'active' });
     if (result.ok) {
       toast.success(suspend ? 'Restaurant suspended.' : 'Restaurant reactivated.');
+      stats.refetch();
+    }
+  };
+
+  const handleReviewKyc = async (tenant, nextStatus) => {
+    const approve = nextStatus === 'verified';
+    const yes = await confirm({
+      title: `${approve ? 'Approve' : 'Reject'} KYC for ${tenant.name}?`,
+      body: approve
+        ? `Confirm NIN (${tenant.kyc?.ninMasked || 'submitted'}) belongs to ${tenant.kyc?.ownerName || 'this business owner'} and allow live orders.`
+        : 'The restaurant will not be able to accept live orders until new NIN documentation is submitted.',
+      confirmLabel: approve ? 'Approve KYC' : 'Reject KYC',
+      danger: !approve,
+    });
+    if (!yes) return;
+    const res = await reviewKyc({ tenantId: tenant.id, status: nextStatus });
+    if (res.ok) {
+      toast.success(approve ? 'KYC approved.' : 'KYC rejected.');
       stats.refetch();
     }
   };
@@ -297,7 +320,7 @@ export default function PlatformDashboard() {
 
               <div className="stat">
                 <small>Platform SaaS MRR</small>
-                <b style={{ color: '#16a34a' }}>{formatNaira(mrr)}/mo</b>
+                <b style={{ color: '#15803d' }}>{formatNaira(mrr)}/mo</b>
                 <span className="tiny">ARR: {formatNaira(mrr * 12)}</span>
               </div>
 
@@ -310,7 +333,7 @@ export default function PlatformDashboard() {
               <div className="stat">
                 <small>Inbound Leads</small>
                 <b>{leads.data?.leads.length ?? 0}</b>
-                <span className="tiny" style={{ color: '#ea580c' }}>
+                <span className="tiny" style={{ color: 'var(--brand-strong)' }}>
                   {leads.data?.leads.filter((l) => l.status === 'new').length ?? 0} uncontacted
                 </span>
               </div>
@@ -365,6 +388,7 @@ export default function PlatformDashboard() {
               </label>
 
               <select
+                aria-label="Filter by status"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid var(--line)', fontSize: '0.86rem' }}
@@ -375,6 +399,7 @@ export default function PlatformDashboard() {
               </select>
 
               <select
+                aria-label="Filter by plan"
                 value={planFilter}
                 onChange={(e) => setPlanFilter(e.target.value)}
                 style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid var(--line)', fontSize: '0.86rem' }}
@@ -428,7 +453,7 @@ export default function PlatformDashboard() {
                                   display: 'flex',
                                   alignItems: 'center',
                                   justifyContent: 'center',
-                                  color: '#fff',
+                                  color: brandTokens(t.brandColor).ink,
                                   fontWeight: 700,
                                   fontSize: '0.82rem',
                                 }}
@@ -459,9 +484,14 @@ export default function PlatformDashboard() {
                           </td>
 
                           <td style={{ padding: '10px' }}>
-                            <span className={`chip ${isSuspended ? 'chip-err' : t.acceptingOrders ? 'chip-ok' : ''}`}>
-                              {isSuspended ? 'Suspended' : t.acceptingOrders ? 'Live' : 'Not live yet'}
-                            </span>
+                            <div style={{ display: 'grid', gap: 4, justifyItems: 'start' }}>
+                              <span className={`chip ${isSuspended ? 'chip-err' : t.acceptingOrders ? 'chip-ok' : ''}`}>
+                                {isSuspended ? 'Suspended' : t.acceptingOrders ? 'Live' : 'Not live yet'}
+                              </span>
+                              <span className={`chip ${t.kycStatus === 'verified' ? 'chip-ok' : t.kycStatus === 'pending_review' ? 'chip-warn' : ''}`} style={{ fontSize: '0.72rem' }}>
+                                KYC: {t.kycStatus || 'unverified'}
+                              </span>
+                            </div>
                           </td>
 
                           <td style={{ padding: '10px' }}>
@@ -495,6 +525,25 @@ export default function PlatformDashboard() {
                               >
                                 <ExternalLink size={13} /> Store
                               </a>
+
+                              {canOnboardOrBill(role) && t.kycStatus === 'pending_review' && (
+                                <>
+                                  <button
+                                    className="btn btn-primary btn-xs"
+                                    onClick={() => handleReviewKyc(t, 'verified')}
+                                    title="Approve owner NIN verification"
+                                  >
+                                    Approve KYC
+                                  </button>
+                                  <button
+                                    className="btn btn-outline btn-xs"
+                                    onClick={() => handleReviewKyc(t, 'rejected')}
+                                    style={{ color: '#dc2626' }}
+                                  >
+                                    Reject
+                                  </button>
+                                </>
+                              )}
 
                               {canOnboardOrBill(role) && (
                                 <button

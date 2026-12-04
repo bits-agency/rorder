@@ -1,15 +1,16 @@
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
-const dataDir = join(__dirname, '..', 'data');
-if (!existsSync(dataDir)) {
-  mkdirSync(dataDir, { recursive: true });
+const defaultDataDir = process.env.DATA_DIR ? resolve(process.env.DATA_DIR) : join(__dirname, '..', 'data');
+const dbPath = process.env.DB_PATH ? resolve(process.env.DB_PATH) : join(defaultDataDir, 'rorder.sqlite');
+const dbDir = dirname(dbPath);
+if (!existsSync(dbDir)) {
+  mkdirSync(dbDir, { recursive: true });
 }
 
-const dbPath = join(dataDir, 'rorder.sqlite');
 export const db = new DatabaseSync(dbPath);
 
 // Set busy timeout immediately so concurrent connections wait for locks to clear
@@ -277,26 +278,7 @@ db.exec(`
     note TEXT,
     FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
   );
-`);
 
-try { db.exec('ALTER TABLE deliveries ADD COLUMN cash_remitted INTEGER NOT NULL DEFAULT 0'); } catch {}
-try { db.exec('ALTER TABLE deliveries ADD COLUMN cash_remitted_at INTEGER'); } catch {}
-try { db.exec('ALTER TABLE deliveries ADD COLUMN cash_remitted_by TEXT'); } catch {}
-
-try { db.exec('ALTER TABLE tenants ADD COLUMN instagram TEXT'); } catch {}
-try { db.exec('ALTER TABLE tenants ADD COLUMN tiktok TEXT'); } catch {}
-try { db.exec('ALTER TABLE tenants ADD COLUMN story TEXT'); } catch {}
-try { db.exec('ALTER TABLE tenants ADD COLUMN google_maps_url TEXT'); } catch {}
-try { db.exec('ALTER TABLE tenants ADD COLUMN custom_domain TEXT'); } catch {}
-
-try { db.exec("ALTER TABLE tenants ADD COLUMN plan TEXT NOT NULL DEFAULT 'pilot'"); } catch {}
-try { db.exec("ALTER TABLE tenants ADD COLUMN subscription_status TEXT NOT NULL DEFAULT 'active'"); } catch {}
-try { db.exec("ALTER TABLE tenants ADD COLUMN subscription_renews_at TEXT"); } catch {}
-try { db.exec("ALTER TABLE items ADD COLUMN prep_type TEXT NOT NULL DEFAULT 'ready_to_serve'"); } catch {}
-try { db.exec("ALTER TABLE tenants ADD COLUMN delivery_mode TEXT NOT NULL DEFAULT 'zones'"); } catch {}
-try { db.exec("ALTER TABLE orders ADD COLUMN delivery_mode TEXT NOT NULL DEFAULT 'zones'"); } catch {}
-
-db.exec(`
   CREATE TABLE IF NOT EXISTS tenant_invoices (
     id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL,
@@ -324,15 +306,7 @@ db.exec(`
     error TEXT,
     created_at INTEGER NOT NULL
   );
-`);
 
-try { db.exec('ALTER TABLE tenant_invoices ADD COLUMN cycle TEXT'); } catch {}
-try { db.exec('ALTER TABLE tenant_invoices ADD COLUMN payment_method TEXT'); } catch {}
-try { db.exec('ALTER TABLE tenant_invoices ADD COLUMN recorded_by TEXT'); } catch {}
-try { db.exec('ALTER TABLE tenant_invoices ADD COLUMN note TEXT'); } catch {}
-
-// KYC & Anti-Fraud schema for Nigerian Identity Verification (NIN & CAC)
-db.exec(`
   CREATE TABLE IF NOT EXISTS tenant_kyc (
     tenant_id TEXT PRIMARY KEY,
     nin_hash TEXT NOT NULL,
@@ -340,7 +314,7 @@ db.exec(`
     owner_name TEXT NOT NULL,
     cac_number TEXT,
     date_of_birth TEXT,
-    status TEXT NOT NULL DEFAULT 'unverified', -- 'unverified' | 'pending_review' | 'verified' | 'rejected'
+    status TEXT NOT NULL DEFAULT 'unverified',
     provider TEXT NOT NULL DEFAULT 'manual_review',
     verified_at INTEGER,
     verified_by TEXT,
@@ -350,8 +324,110 @@ db.exec(`
     FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
   );
   CREATE INDEX IF NOT EXISTS idx_tenant_kyc_nin_hash ON tenant_kyc(nin_hash);
+
+  CREATE TABLE IF NOT EXISTS idempotency_keys (
+    tenant_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    order_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (tenant_id, key)
+  );
+
+  CREATE TABLE IF NOT EXISTS rate_limits (
+    scope TEXT NOT NULL,
+    key TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    reset_at INTEGER NOT NULL,
+    PRIMARY KEY (scope, key)
+  );
+
+  CREATE TABLE IF NOT EXISTS schema_migrations (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    applied_at INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
+  CREATE INDEX IF NOT EXISTS idx_deliveries_rider ON deliveries(rider_id);
+  CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 `);
 
-try { db.exec("ALTER TABLE tenants ADD COLUMN kyc_status TEXT NOT NULL DEFAULT 'unverified'"); } catch {}
+function hasColumn(table, column) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+  return cols.some((c) => c.name === column);
+}
+
+function addColumnIfMissing(table, column, definition) {
+  if (!hasColumn(table, column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+const MIGRATIONS = [
+  {
+    id: 1,
+    name: 'deliveries_cash_remittance_and_tenant_profile_columns',
+    up: () => {
+      addColumnIfMissing('deliveries', 'cash_remitted', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing('deliveries', 'cash_remitted_at', 'INTEGER');
+      addColumnIfMissing('deliveries', 'cash_remitted_by', 'TEXT');
+      addColumnIfMissing('tenants', 'instagram', 'TEXT');
+      addColumnIfMissing('tenants', 'tiktok', 'TEXT');
+      addColumnIfMissing('tenants', 'story', 'TEXT');
+      addColumnIfMissing('tenants', 'google_maps_url', 'TEXT');
+      addColumnIfMissing('tenants', 'custom_domain', 'TEXT');
+      addColumnIfMissing('tenants', 'plan', "TEXT NOT NULL DEFAULT 'free'");
+      addColumnIfMissing('tenants', 'subscription_status', "TEXT NOT NULL DEFAULT 'active'");
+      addColumnIfMissing('tenants', 'subscription_renews_at', 'TEXT');
+      addColumnIfMissing('items', 'prep_type', "TEXT NOT NULL DEFAULT 'ready_to_serve'");
+      addColumnIfMissing('tenants', 'delivery_mode', "TEXT NOT NULL DEFAULT 'zones'");
+      addColumnIfMissing('orders', 'delivery_mode', "TEXT NOT NULL DEFAULT 'zones'");
+      addColumnIfMissing('tenant_invoices', 'cycle', 'TEXT');
+      addColumnIfMissing('tenant_invoices', 'payment_method', 'TEXT');
+      addColumnIfMissing('tenant_invoices', 'recorded_by', 'TEXT');
+      addColumnIfMissing('tenant_invoices', 'note', 'TEXT');
+      addColumnIfMissing('tenants', 'kyc_status', "TEXT NOT NULL DEFAULT 'unverified'");
+    },
+  },
+  {
+    id: 2,
+    name: 'order_seq_and_otp_daily_limits',
+    up: () => {
+      addColumnIfMissing('tenants', 'order_seq', 'INTEGER NOT NULL DEFAULT 1000');
+      addColumnIfMissing('phone_verifications', 'daily_count', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing('phone_verifications', 'daily_reset_at', 'INTEGER NOT NULL DEFAULT 0');
+      // Backfill order_seq based on existing highest numeric suffix or order count
+      const tenants = db.prepare('SELECT id FROM tenants').all();
+      for (const t of tenants) {
+        const rows = db.prepare('SELECT id FROM orders WHERE tenant_id = ?').all(t.id);
+        let maxSeq = 1000;
+        for (const r of rows) {
+          const num = Number(String(r.id).split('-').pop()) || 0;
+          if (num > maxSeq) maxSeq = num;
+        }
+        db.prepare('UPDATE tenants SET order_seq = ? WHERE id = ? AND order_seq < ?').run(maxSeq, t.id, maxSeq);
+      }
+    },
+  },
+  {
+    id: 3,
+    name: 'delivery_pin_and_virtual_transfer',
+    up: () => {
+      addColumnIfMissing('orders', 'delivery_otp', 'TEXT');
+      addColumnIfMissing('tenants', 'require_delivery_otp', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing('tenants', 'paystack_transfer_enabled', 'INTEGER NOT NULL DEFAULT 0');
+    },
+  },
+];
+
+for (const m of MIGRATIONS) {
+  const already = db.prepare('SELECT id FROM schema_migrations WHERE id = ?').get(m.id);
+  if (!already) {
+    withTransaction(() => {
+      m.up();
+      db.prepare('INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?)').run(m.id, m.name, Date.now());
+    });
+  }
+}
 
 

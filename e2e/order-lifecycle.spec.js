@@ -35,18 +35,18 @@ test.describe('an order from tap to doorstep', () => {
     // The rider opens the WhatsApp link: they see cash to collect and nothing about prices or other items.
     const rider = await context.newPage();
     await rider.goto(link);
-    await expect(rider.getByText('Collect cash')).toContainText('₦6,338');
+    await expect(rider.getByText('₦6,338')).toBeVisible();
     await expect(rider.getByText('12 Test Street')).toBeVisible();
-    await rider.getByRole('button', { name: /Delivered and cash collected/ }).click();
-    await expect(rider.getByText('This delivery is complete')).toBeVisible();
+    await rider.getByRole('button', { name: /Mark Delivered/ }).click();
+    await expect(rider.getByText(/Delivery completed successfully/)).toBeVisible();
 
     await expect(page.getByRole('heading', { name: 'Order delivered' })).toBeVisible();
     await expect(staff.locator('article', { hasText: id })).toHaveCount(0); // left the live board
 
     // Once closed, the rider's link is dead.
     await rider.reload();
-    await expect(rider.getByText('This delivery is complete')).toBeVisible();
-    await expect(rider.getByRole('button', { name: /Delivered/ })).toHaveCount(0);
+    await expect(rider.getByText(/Delivery completed successfully/)).toBeVisible();
+    await expect(rider.getByRole('button', { name: /Mark Delivered/ })).toHaveCount(0);
   });
 
   test('the first cash order needs a verified phone; wrong codes are refused', async ({ page }) => {

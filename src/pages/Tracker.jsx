@@ -1,10 +1,11 @@
-import { useState } from 'react';
-import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { Bike, Check, ChefHat, CircleCheck, CreditCard, LayoutGrid, MessageCircle, PackageCheck, Phone, Printer, Receipt, RotateCcw, XCircle } from 'lucide-react';
 import AppShell from '../components/AppShell';
 import { useFeedback } from '../components/feedback';
 import { Skeleton } from '../components/PageLoader';
 import { ErrorState } from '../components/QueryState';
+import { subscribeRealtimeChannel } from '../api/db';
 import { useMutation, useQuery } from '../api/react';
 import { formatNaira } from '../utils/pricing';
 import { formatTime, PAYMENT_METHOD_LABELS, STATUS_LABELS, statusFlow } from '../utils/orders';
@@ -23,18 +24,39 @@ export default function Tracker() {
   const { tenant, basePath } = useOutletContext();
   const base = basePath ?? `/restaurant/${tenant.slug}`;
   const { token } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { confirm, toast } = useFeedback();
   useDocumentMeta(`Order tracking · ${tenant.name}`, tenant.brandColor, tenant.logo);
   useNoIndex();
+
+  useEffect(() => subscribeRealtimeChannel({ orderToken: token }), [token]);
 
   // Live: the query refetches whenever the realtime channel reports a change.
   const query = useQuery('getOrderByToken', { token });
   const menu = useQuery('getMenu', { tenantId: tenant.id });
   const [cancel, { pending: cancelling }] = useMutation('cancelByCustomer');
   const [sendTransfer, { pending: sending }] = useMutation('markTransferSent');
-  const [verifyPayment, { pending: payingCard }] = useMutation('verifyPayment', { silent: true });
+  const [initPayment, { pending: initPaying }] = useMutation('initializePayment', { silent: true });
+  const [verifyPayment, { pending: verifyingPay }] = useMutation('verifyPayment', { silent: true });
   const [error, setError] = useState('');
+  const [virtualAcct, setVirtualAcct] = useState(null);
+  const payingCard = initPaying || verifyingPay;
+
+  const callbackRef = searchParams.get('reference') || searchParams.get('trxref');
+  useEffect(() => {
+    if (!callbackRef) return;
+    verifyPayment({ orderToken: token, reference: callbackRef }).then((res) => {
+      if (res?.ok) {
+        toast.success('Payment verified! Your order is confirmed.');
+        query.refetch();
+      } else if (res?.error) {
+        toast.error(res.error);
+      }
+      setSearchParams({}, { replace: true });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [callbackRef, token]);
 
   const nav = [
     { to: base || '/', icon: LayoutGrid, label: 'Menu', end: true },
@@ -89,12 +111,40 @@ export default function Tracker() {
   };
 
   const payCard = async () => {
-    const result = await verifyPayment({ orderToken: token, reference: 'ref_' + Date.now() });
-    if (result.ok) {
-      toast.success('Payment received! Your order is being prepared.');
+    const result = await initPayment({ orderToken: token, callbackUrl: window.location.href });
+    if (result.ok && result.authorizationUrl) {
+      window.location.assign(result.authorizationUrl);
+    } else if (result.ok && result.reference) {
+      const verified = await verifyPayment({ orderToken: token, reference: result.reference });
+      if (verified.ok) {
+        toast.success('Payment received! Your order is being prepared.');
+        query.refetch();
+      } else {
+        toast.error(verified.error || 'Payment verification failed.');
+      }
+    } else {
+      toast.error(result.error || 'Online card payment is currently unavailable.');
+    }
+  };
+
+  const generateVirtualTransfer = async () => {
+    const result = await initPayment({ orderToken: token, channel: 'bank_transfer' });
+    if (result.ok && result.accountNumber) {
+      setVirtualAcct(result);
+    } else {
+      toast.error(result.error || 'Instant transfer account is currently unavailable. Please use the bank details above.');
+    }
+  };
+
+  const checkVirtualTransfer = async () => {
+    if (!virtualAcct?.reference) return;
+    const verified = await verifyPayment({ orderToken: token, reference: virtualAcct.reference });
+    if (verified.ok) {
+      toast.success('Transfer confirmed automatically! Your order is being prepared.');
+      setVirtualAcct(null);
       query.refetch();
     } else {
-      toast.error(result.error || 'Payment failed.');
+      toast.error(verified.error || 'Transfer not received yet. Try again in a few seconds.');
     }
   };
 
@@ -126,14 +176,35 @@ export default function Tracker() {
           {needsTransfer ? (
             <>
               <p className="muted" style={{ fontSize: '0.88rem' }}>Send exactly <b>{formatNaira(order.total)}</b> to:</p>
-              <div className="order-lines">
-                <div><b>{order.payTo.bankName}</b></div>
-                <div>{order.payTo.accountName}</div>
-                <div style={{ fontSize: '1.2rem', fontWeight: 800, letterSpacing: '0.06em' }}>{order.payTo.accountNumber}</div>
-                <div className="tiny">Use {order.id} as the narration.</div>
-              </div>
-              {order.payment.note && <p className="banner banner-warn" style={{ margin: 0 }}>{order.payment.note}</p>}
-              <button className="btn btn-primary" disabled={sending} onClick={sendTransferNote}>{sending ? 'Sending…' : 'I have sent the transfer'}</button>
+              {virtualAcct ? (
+                <>
+                  <div className="order-lines" style={{ borderColor: 'var(--brand)', background: 'var(--brand-soft)' }}>
+                    <div className="tiny" style={{ color: 'var(--brand-deep)', fontWeight: 700 }}>Paystack One-Time Auto-Verify Account</div>
+                    <div><b>{virtualAcct.bankName}</b></div>
+                    <div>{virtualAcct.accountName}</div>
+                    <div style={{ fontSize: '1.25rem', fontWeight: 800, letterSpacing: '0.06em' }}>{virtualAcct.accountNumber}</div>
+                  </div>
+                  <button className="btn btn-primary" disabled={verifyingPay} onClick={checkVirtualTransfer}>
+                    {verifyingPay ? 'Checking payment…' : 'I have transferred — Verify now'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="order-lines">
+                    <div><b>{order.payTo.bankName}</b></div>
+                    <div>{order.payTo.accountName}</div>
+                    <div style={{ fontSize: '1.2rem', fontWeight: 800, letterSpacing: '0.06em' }}>{order.payTo.accountNumber}</div>
+                    <div className="tiny">Use {order.id} as the narration.</div>
+                  </div>
+                  {order.payment.note && <p className="banner banner-warn" style={{ margin: 0 }}>{order.payment.note}</p>}
+                  <button className="btn btn-primary" disabled={sending} onClick={sendTransferNote}>{sending ? 'Sending…' : 'I have sent the transfer'}</button>
+                  {tenant.paystackTransferEnabled && (
+                    <button type="button" className="btn btn-outline btn-sm" disabled={initPaying} onClick={generateVirtualTransfer}>
+                      {initPaying ? 'Generating instant account…' : 'Or generate Paystack instant auto-verify account'}
+                    </button>
+                  )}
+                </>
+              )}
             </>
           ) : (
             <p className="muted" style={{ fontSize: '0.88rem' }}>Thanks. The restaurant will confirm your transfer shortly.</p>
@@ -217,9 +288,17 @@ export default function Tracker() {
             <h2>{order.status === 'placed' ? 'Waiting for the restaurant' : STATUS_LABELS[order.status]}</h2>
             <p className="muted">{order.orderType === 'delivery' ? 'Estimated arrival' : 'Ready for pickup'} around <b>{arrival}</b></p>
             {order.delivery && order.status === 'out_for_delivery' && (
-              <div className="row-wrap" style={{ marginTop: 8 }}>
-                <span className="chip"><Bike size={13} /> {order.delivery.riderName}</span>
-                <a className="btn btn-outline btn-sm" href={`tel:${order.delivery.riderPhone.replace(/\s/g, '')}`}><Phone size={14} /> Call rider</a>
+              <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+                <div className="row-wrap">
+                  <span className="chip"><Bike size={13} /> {order.delivery.riderName}</span>
+                  <a className="btn btn-outline btn-sm" href={`tel:${order.delivery.riderPhone.replace(/\s/g, '')}`}><Phone size={14} /> Call rider</a>
+                </div>
+                {order.deliveryOtp && (
+                  <div style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--brand-soft)', border: '1px solid color-mix(in srgb, var(--brand) 30%, white)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <span className="tiny" style={{ color: 'var(--brand-deep)', fontWeight: 600 }}>Share this 4-digit delivery PIN with your rider at your door:</span>
+                    <b style={{ fontSize: '1.15rem', letterSpacing: '0.16em', color: 'var(--brand-deep)' }}>{order.deliveryOtp}</b>
+                  </div>
+                )}
               </div>
             )}
           </>

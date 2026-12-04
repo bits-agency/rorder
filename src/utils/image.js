@@ -1,3 +1,6 @@
+import { API_BASE_URL } from '../config';
+import { getDb } from '../api/db';
+
 const MAX_INPUT_BYTES = 8 * 1024 * 1024;
 
 // Downscales a chosen photo in the browser before it is stored or uploaded.
@@ -20,11 +23,16 @@ export async function fileToResizedDataUrl(file, maxSide = 800, quality = 0.8) {
 // Uploads the resized image to the backend storage when available, falling back to data URL.
 export async function uploadResizedImage(file, maxSide = 800, quality = 0.8) {
   const dataUrl = await fileToResizedDataUrl(file, maxSide, quality);
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && import.meta.env.VITE_USE_MOCK !== 'true') {
     try {
-      const res = await fetch('/api/upload', {
+      const token = getDb()?.session?.token;
+      const res = await fetch(`${API_BASE_URL}/api/upload`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({ dataUrl }),
       });
       if (res.ok) {

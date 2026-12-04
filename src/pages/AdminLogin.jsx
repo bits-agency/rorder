@@ -104,7 +104,7 @@ export default function AdminLogin() {
             autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="ibamidele029@gmail.com"
+            placeholder="admin@bamietech.ng"
             style={{
               background: '#0f172a',
               color: '#f8fafc',
@@ -165,30 +165,8 @@ export default function AdminLogin() {
           {pending ? 'Authenticating…' : 'Access Platform Dashboard'}
         </button>
 
-        <div style={{ display: 'grid', gap: 6, marginTop: 4 }}>
-          <button
-            type="button"
-            className="btn btn-light btn-sm"
-            style={{
-              background: '#0f172a',
-              color: '#38bdf8',
-              borderColor: '#334155',
-              fontSize: '0.78rem',
-              justifyContent: 'space-between',
-            }}
-            onClick={() => {
-              setEmail('ibamidele029@gmail.com');
-              setPassword('Akidah22#');
-              setError('');
-            }}
-          >
-            <span>BAMIETECH MD (Bamidele Ibrahim)</span>
-            <span style={{ color: '#94a3b8' }}>Fill Credentials</span>
-          </button>
-        </div>
-
         <p className="tiny" style={{ textAlign: 'center', color: '#64748b', margin: '4px 0 0 0' }}>
-          Restricted access. All access attempts are cryptographically logged.
+          Restricted access. All access attempts are logged.
         </p>
       </form>
     </div>

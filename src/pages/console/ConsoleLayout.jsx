@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { Bike, ChartColumn, ClipboardList, CreditCard, ExternalLink, LogOut, Settings, ShieldCheck, UsersRound, UtensilsCrossed } from 'lucide-react';
 import AppShell from '../../components/AppShell';
+import { subscribeRealtimeChannel } from '../../api/db';
 import { useMutation, useQuery, useSession } from '../../api/react';
+import { isPlatformStaff } from '../../data/platformRoles';
 import { sounds } from '../../utils/audio';
 import { useDocumentMeta, useNoIndex } from '../../utils/hooks';
 
 const TITLES = { orders: 'Orders', menu: 'Menu', history: 'Order history', reports: 'Reports', riders: 'Riders', team: 'Team', settings: 'Settings', billing: 'Plan and billing' };
-const ROLE_LABELS = { owner: 'Owner', manager: 'Manager', kitchen: 'Kitchen', platform_admin: 'Platform admin' };
+const ROLE_LABELS = { owner: 'Owner', manager: 'Manager', kitchen: 'Kitchen', platform_admin: 'Platform admin', super_admin: 'Superadmin', operations_onboarding: 'Onboarding', support_agent: 'Support' };
 const REALERT_MS = 8000;
 
 // Frame for every restaurant-console page. It also owns the new-order alert so staff keep
@@ -41,12 +43,14 @@ export default function ConsoleLayout() {
   useDocumentMeta(`${tenant.name} · Console`, tenant.brandColor, tenant.logo);
   useNoIndex();
 
+  useEffect(() => subscribeRealtimeChannel({ tenantId: tenant.id }), [tenant.id]);
+
   const ordersQuery = useQuery('listOrders', { tenantId: tenant.id });
   const orders = ordersQuery.data?.orders ?? [];
 
   const base = `/staff/${tenant.slug}`;
   const isManager = session.role !== 'kitchen';
-  const isOwner = ['owner', 'platform_admin'].includes(session.role);
+  const isOwner = session.role === 'owner' || isPlatformStaff(session.role);
   const newCount = orders.filter((o) => o.status === 'placed').length;
 
   useEffect(() => {
@@ -64,7 +68,7 @@ export default function ConsoleLayout() {
 
   const signOut = async () => {
     await logout();
-    navigate('/staff/login');
+    window.location.assign('/staff/login');
   };
 
   return (
@@ -82,7 +86,7 @@ export default function ConsoleLayout() {
         ...(isManager ? [{ to: `${base}/riders`, icon: Bike, label: 'Riders' }] : []),
         ...(isOwner ? [{ to: `${base}/team`, icon: UsersRound, label: 'Team' }, { to: `${base}/billing`, icon: CreditCard, label: 'Plan and billing' }] : []),
         { to: `/restaurant/${tenant.slug}`, icon: ExternalLink, label: 'View storefront' },
-        ...(session.role === 'platform_admin' ? [{ to: '/platform', icon: ShieldCheck, label: 'Platform' }] : []),
+        ...(isPlatformStaff(session.role) ? [{ to: '/platform', icon: ShieldCheck, label: 'Platform' }] : []),
         { icon: LogOut, label: 'Sign out', onClick: signOut },
       ]}
     >

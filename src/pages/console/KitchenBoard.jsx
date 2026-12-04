@@ -269,7 +269,7 @@ function OrderCard({ order, tenant, role, now, onAction, onReason, onResolveTran
         <div className="row-wrap">
           <button className="btn btn-primary" style={{ flex: 1 }} disabled={busy || (primary === 'dispatch' && !riderId)}
             onClick={() => run(() => onAction(primary, primary === 'dispatch' ? { riderId } : {}))}>
-            {busy ? 'Saving…' : primary === 'accept' ? 'Accept & Cook' : ACTION_LABELS[primary]}
+            {busy ? 'Saving…' : ACTION_LABELS[primary]}
             {!busy && owesCash && ['collect', 'deliver'].includes(primary) && ` · collect ${formatNaira(order.total)}`}
           </button>
           {order.status === 'placed' && (

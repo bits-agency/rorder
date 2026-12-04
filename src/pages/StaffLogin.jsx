@@ -1,15 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Lock } from 'lucide-react';
 import { useMutation, useSession } from '../api/react';
 import { DEMO_MODE } from '../config';
-import { DEMO_STAFF } from '../data/tenants';
 import { isPlatformStaff } from '../data/platformRoles';
 import { useDocumentMeta, useNoIndex } from '../utils/hooks';
 
 const home = (session) => {
   if (isPlatformStaff(session.role) || session.role === 'platform_admin') return '/platform';
-  if (session.role === 'kitchen') return `/staff/${session.tenantSlug}/kds`;
   return `/staff/${session.tenantSlug}/orders`;
 };
 
@@ -21,8 +19,14 @@ export default function StaffLogin() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [demoStaff, setDemoStaff] = useState([]);
   useDocumentMeta('Sign in · rorder');
   useNoIndex();
+
+  useEffect(() => {
+    if (!DEMO_MODE) return;
+    import('../data/tenants').then((m) => setDemoStaff(m.DEMO_STAFF || [])).catch(() => {});
+  }, []);
 
   const target = (s) => (location.state?.from && !isPlatformStaff(s.role) && s.role !== 'platform_admin' ? location.state.from : home(s));
   if (session) return <Navigate to={target(session)} replace />;
@@ -68,11 +72,11 @@ export default function StaffLogin() {
           <div className="card card-cream" style={{ padding: 14, boxShadow: 'none' }}>
             <p className="tiny" style={{ marginBottom: 8 }}><b>Demo accounts</b> (mock login, no real security)</p>
             <div style={{ display: 'grid', gap: 6 }}>
-              {DEMO_STAFF.map((u) => (
+              {demoStaff.map((u) => (
                 <button key={u.id} type="button" className="btn btn-light btn-sm" style={{ justifyContent: 'space-between' }}
                   onClick={() => { setEmail(u.email); setPassword(u.password); setError(''); }}>
                   <span>{u.name}</span>
-                  <span className="tiny">{u.role === 'platform_admin' ? 'Platform' : `${u.tenantId.replace('t-', '')} · ${u.role}`}</span>
+                  <span className="tiny">{isPlatformStaff(u.role) || u.role === 'platform_admin' || !u.tenantId ? 'Platform' : `${u.tenantId.replace('t-', '')} · ${u.role}`}</span>
                 </button>
               ))}
             </div>

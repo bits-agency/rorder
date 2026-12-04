@@ -1,17 +1,17 @@
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, createReadStream, statSync } from 'node:fs';
-import { join, extname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, extname, sep, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { seedDatabase, ensureSuperAdmin } from './seed.js';
 import { realtime } from './realtime.js';
 import * as handlers from './handlers.js';
 import { verifyPaystackWebhook } from './paystack.js';
-import { uploadImage } from './cloudinary.js';
+import { getUploadsDir, uploadImage } from './cloudinary.js';
 import { db } from './db.js';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
-const distDir = join(__dirname, '..', 'dist');
-const uploadsDir = join(__dirname, '..', 'public', 'uploads');
+const distDir = resolve(__dirname, '..', 'dist');
+const uploadsDir = getUploadsDir();
 if (!existsSync(uploadsDir)) {
   mkdirSync(uploadsDir, { recursive: true });
 }
@@ -46,18 +46,80 @@ function serveFile(res, filePath, contentType, isImmutable = false) {
   }
 }
 
-// Ensure database is populated with starting data
-seedDatabase();
-ensureSuperAdmin();
+function readBody(req, maxBytes = 1024 * 1024) {
+  return new Promise((resolveBody, rejectBody) => {
+    let size = 0;
+    const chunks = [];
+    let aborted = false;
+    req.on('data', (chunk) => {
+      if (aborted) return;
+      size += chunk.length;
+      if (size > maxBytes) {
+        aborted = true;
+        rejectBody(Object.assign(new Error('Payload too large.'), { statusCode: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (!aborted) resolveBody(Buffer.concat(chunks).toString('utf8'));
+    });
+    req.on('error', (err) => {
+      if (!aborted) rejectBody(err);
+    });
+  });
+}
 
-// Sweep stale orders every 15s
-setInterval(() => {
+function isOriginAllowed(origin, reqHost) {
+  if (!origin) return false;
   try {
-    handlers.expireStaleOrders();
-  } catch (err) {
-    console.error('Error sweeping stale orders:', err);
+    const parsed = new URL(origin);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return false;
+
+    if (reqHost && parsed.host.toLowerCase() === reqHost.toLowerCase()) return true;
+
+    const configured = (process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (configured.includes(parsed.origin.toLowerCase())) return true;
+
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.endsWith('.localhost') ||
+      host === 'rorder.shop' || host.endsWith('.rorder.shop') ||
+      host === 'rorder.ng' || host.endsWith('.rorder.ng') ||
+      host.endsWith('.onrender.com')
+    ) {
+      return true;
+    }
+
+    const customMatch = db.prepare("SELECT id FROM tenants WHERE lower(custom_domain) = ? AND status = 'active' LIMIT 1").get(host);
+    return !!customMatch;
+  } catch {
+    return false;
   }
-}, 15000);
+}
+
+function applySecurityHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+}
+
+export function bootDatabase() {
+  if (process.env.NODE_ENV !== 'production' || process.env.SEED_DEMO === 'true') {
+    seedDatabase();
+  }
+  ensureSuperAdmin();
+}
 
 const PORT = Number(process.env.PORT || 3001);
 
@@ -66,16 +128,23 @@ function parseCookies(req) {
   const rc = req.headers.cookie;
   if (rc) {
     rc.split(';').forEach((cookie) => {
-      const parts = cookie.split('=');
-      list[parts.shift().trim()] = decodeURI(parts.join('='));
+      const idx = cookie.indexOf('=');
+      if (idx > 0) {
+        const k = cookie.slice(0, idx).trim();
+        const v = cookie.slice(idx + 1);
+        try {
+          list[k] = decodeURIComponent(v);
+        } catch {
+          list[k] = v;
+        }
+      }
     });
   }
   return list;
 }
 
-// Simple in-memory sliding window rate limiter for public endpoints
 const rateLimitMap = new Map();
-function checkRateLimit(ip, limit = 60, windowMs = 60000) {
+function checkRateLimit(ip, limit = 120, windowMs = 60000) {
   const now = Date.now();
   let record = rateLimitMap.get(ip);
   if (!record || record.reset < now) {
@@ -86,171 +155,166 @@ function checkRateLimit(ip, limit = 60, windowMs = 60000) {
   return record.count <= limit;
 }
 
-// Cleanup rate limit records periodically
-setInterval(() => {
-  const now = Date.now();
-  for (const [k, v] of rateLimitMap.entries()) {
-    if (v.reset < now) rateLimitMap.delete(k);
-  }
-}, 120000);
+export function createAppServer() {
+  return createServer(async (req, res) => {
+    applySecurityHeaders(res);
 
-const server = createServer(async (req, res) => {
-  const clientIp = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
+    const trustProxy = process.env.TRUST_PROXY === 'true' || process.env.NODE_ENV === 'production';
+    const clientIp = (trustProxy ? req.headers['x-forwarded-for']?.split(',')[0].trim() : null)
+      || req.socket.remoteAddress
+      || '127.0.0.1';
 
-  // Rate limit protection (120 reqs/min per IP)
-  if (!checkRateLimit(clientIp, 120, 60000)) {
-    res.writeHead(429, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: false, code: 'RATE_LIMITED', error: 'Too many requests. Please slow down.' }));
-    return;
-  }
-
-  // CORS: allow credentials safely
-  const origin = req.headers.origin;
-  if (origin) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Access-Control-Allow-Credentials', 'true');
-  } else {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-  }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Idempotency-Key');
-
-  // Prevent proxies from caching private API responses
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204);
-    res.end();
-    return;
-  }
-
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const cookies = parseCookies(req);
-  const authHeader = req.headers.authorization;
-  const sessionToken = (authHeader && authHeader.startsWith('Bearer '))
-    ? authHeader.slice(7)
-    : cookies.rorder_session;
-
-  const actor = handlers.getActorFromSession(sessionToken);
-
-  // Realtime Events stream: /events
-  // Strict RLS: tenant channels require authenticated staff membership or platform admin
-  if (url.pathname === '/events') {
-    const tenantId = url.searchParams.get('tenantId');
-    const orderToken = url.searchParams.get('orderToken');
-    const deliveryToken = url.searchParams.get('deliveryToken');
-
-    const channels = [];
-    if (tenantId) {
-      // Must be logged in staff for this tenant, or platform admin
-      const isAllowed = actor && (actor.role === 'platform_admin' || actor.tenantId === tenantId);
-      if (!isAllowed) {
-        res.writeHead(403, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: false, code: 'FORBIDDEN', error: 'Access denied to tenant realtime stream.' }));
-        return;
-      }
-      channels.push(`tenant:${tenantId}`);
-    }
-    if (orderToken) channels.push(`order:${orderToken}`);
-    if (deliveryToken) channels.push(`delivery:${deliveryToken}`);
-
-    // Anonymous wildcard subscriptions are disallowed to prevent cross-tenant data leaks
-    if (channels.length === 0) {
-      if (actor && actor.role === 'platform_admin') {
-        channels.push('*');
-      } else {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: false, code: 'VALIDATION', error: 'Must subscribe to a specific order, delivery, or tenant channel.' }));
-        return;
-      }
-    }
-
-    realtime.subscribe(req, res, channels);
-    return;
-  }
-
-  // File upload: POST /api/upload
-  if (url.pathname === '/api/upload' && req.method === 'POST') {
-    if (!actor) {
-      res.writeHead(401, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: false, code: 'UNAUTHORIZED', error: 'Must be logged in to upload assets.' }));
+    if (!checkRateLimit(clientIp, 120, 60000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, code: 'RATE_LIMITED', error: 'Too many requests. Please slow down.' }));
       return;
     }
-    try {
-      let body = '';
-      req.on('data', (chunk) => { body += chunk; });
-      req.on('end', async () => {
-        try {
-          const { dataUrl, folder } = JSON.parse(body);
-          if (!dataUrl || !dataUrl.startsWith('data:image/')) {
-            res.writeHead(400, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ ok: false, error: 'Invalid image format.' }));
-            return;
-          }
-          const uploadRes = await uploadImage(dataUrl, { folder: folder || 'rorder' });
-          if (!uploadRes.ok) {
-            res.writeHead(500, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ ok: false, error: uploadRes.error || 'Upload failed.' }));
-            return;
-          }
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: true, url: uploadRes.url }));
-        } catch (e) {
-          res.writeHead(500, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: false, error: e.message }));
+
+    const origin = req.headers.origin;
+    res.setHeader('Vary', 'Origin');
+    if (origin && isOriginAllowed(origin, req.headers.host)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Idempotency-Key');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(origin && !isOriginAllowed(origin, req.headers.host) ? 403 : 204);
+      res.end();
+      return;
+    }
+
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const cookies = parseCookies(req);
+    const authHeader = req.headers.authorization;
+    const sessionToken = (authHeader && authHeader.startsWith('Bearer '))
+      ? authHeader.slice(7)
+      : cookies.rorder_session;
+
+    const actor = handlers.getActorFromSession(sessionToken);
+
+    // Realtime Events stream: /events
+    if (url.pathname === '/events') {
+      const tenantId = url.searchParams.get('tenantId');
+      const orderToken = url.searchParams.get('orderToken');
+      const deliveryToken = url.searchParams.get('deliveryToken');
+
+      const channels = [];
+      if (tenantId) {
+        const isAllowed = actor && (handlers.isPlatformActor(actor) || actor.tenantId === tenantId);
+        if (!isAllowed) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, code: 'FORBIDDEN', error: 'Access denied to tenant realtime stream.' }));
+          return;
         }
-      });
-      return;
-    } catch (err) {
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: false, error: err.message }));
+        channels.push(`tenant:${tenantId}`);
+      }
+      if (orderToken) channels.push(`order:${orderToken}`);
+      if (deliveryToken) channels.push(`delivery:${deliveryToken}`);
+
+      if (channels.length === 0) {
+        if (handlers.isPlatformActor(actor)) {
+          channels.push('*');
+        } else {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, code: 'VALIDATION', error: 'Must subscribe to a specific order, delivery, or tenant channel.' }));
+          return;
+        }
+      }
+
+      realtime.subscribe(req, res, channels);
       return;
     }
-  }
 
-  // Paystack Webhook: POST /api/paystack/webhook
-  if (url.pathname === '/api/paystack/webhook' && req.method === 'POST') {
-    let raw = '';
-    req.on('data', (c) => { raw += c; });
-    req.on('end', () => {
+    // File upload: POST /api/upload
+    if (url.pathname === '/api/upload' && req.method === 'POST') {
+      if (!actor) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, code: 'UNAUTHORIZED', error: 'Must be logged in to upload assets.' }));
+        return;
+      }
       try {
+        const body = await readBody(req, 5 * 1024 * 1024);
+        const { dataUrl, folder } = JSON.parse(body);
+        if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Invalid image format.' }));
+          return;
+        }
+        const uploadRes = await uploadImage(dataUrl, { folder: folder || 'rorder' });
+        if (!uploadRes.ok) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: uploadRes.error || 'Upload failed.' }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, url: uploadRes.url }));
+      } catch (err) {
+        const status = err.statusCode || 500;
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: err.message }));
+      }
+      return;
+    }
+
+    // Paystack Webhook: POST /api/paystack/webhook
+    if (url.pathname === '/api/paystack/webhook' && req.method === 'POST') {
+      try {
+        const raw = await readBody(req, 512 * 1024);
         const signature = req.headers['x-paystack-signature'];
         const payload = JSON.parse(raw);
         const tenantCode = payload.data?.metadata?.tenantCode;
         const tenant = tenantCode ? db.prepare('SELECT * FROM tenants WHERE code = ?').get(tenantCode) : null;
-        const secret = tenant?.paystack_secret_key || process.env.PAYSTACK_SECRET_KEY || 'test_secret';
+        const secret = tenant?.paystack_secret_key || process.env.PAYSTACK_SECRET_KEY;
 
-        if (signature && !verifyPaystackWebhook(raw, signature, secret)) {
+        if (!secret) {
+          res.writeHead(503).end('Webhook secret not configured');
+          return;
+        }
+
+        if (!signature || !verifyPaystackWebhook(raw, signature, secret)) {
           res.writeHead(401).end('Invalid signature');
           return;
         }
 
         if (payload.event === 'charge.success') {
-          const orderToken = payload.data.metadata?.orderToken;
+          const orderToken = payload.data?.metadata?.orderToken;
           if (orderToken) {
             const o = db.prepare('SELECT * FROM orders WHERE token = ?').get(orderToken);
-            if (o) {
-              db.prepare("UPDATE orders SET payment_status = 'paid', status = 'placed' WHERE id = ?").run(o.id);
-              db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'event', ?, 'Card payment verified via Paystack', 'paystack', ?)").run(o.id, o.status, Date.now());
-              realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
-              realtime.publish(`order:${o.token}`, { event: 'order.changed', orderId: o.id, token: o.token });
+            if (o && o.payment_status !== 'paid') {
+              const paidKobo = Number(payload.data.amount || 0);
+              const expectedKobo = Math.round(Number(o.total) * 100);
+              const currency = String(payload.data.currency || 'NGN').toUpperCase();
+              if (currency === 'NGN' && paidKobo >= expectedKobo) {
+                db.prepare("UPDATE orders SET payment_status = 'paid' WHERE id = ? AND payment_status != 'paid'").run(o.id);
+                db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'event', ?, 'Payment verified via Paystack', 'paystack', ?)").run(o.id, o.status, Date.now());
+                realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
+                realtime.publish(`order:${o.token}`, { event: 'order.changed', orderId: o.id, token: o.token });
+              }
             }
           }
         }
         res.writeHead(200).end('OK');
       } catch (err) {
-        res.writeHead(500).end(err.message);
+        res.writeHead(err.statusCode || 400).end(err.message);
       }
-    });
-    return;
-  }
+      return;
+    }
 
-  // General API dispatcher: POST /api/:endpoint
-  if (url.pathname.startsWith('/api/') && req.method === 'POST') {
-    const action = url.pathname.slice(5);
-    let raw = '';
-    req.on('data', (c) => { raw += c; });
-    req.on('end', async () => {
+    // General API dispatcher: POST /api/:endpoint
+    if (url.pathname.startsWith('/api/') && req.method === 'POST') {
+      const action = url.pathname.slice(5);
+      let raw = '';
+      try {
+        raw = await readBody(req, 1024 * 1024);
+      } catch (err) {
+        res.writeHead(err.statusCode || 400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, code: 'VALIDATION', error: err.message }));
+        return;
+      }
+
       let args = {};
       try {
         if (raw.trim()) args = JSON.parse(raw);
@@ -261,8 +325,10 @@ const server = createServer(async (req, res) => {
       }
 
       try {
+        const isSecureReq = req.socket?.encrypted || req.headers['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production';
+        const idempotencyKey = req.headers['idempotency-key'] ? String(req.headers['idempotency-key']).slice(0, 128) : null;
         let result;
-        // Check if handler exists
+
         if (action === 'getTenantBySlug') result = handlers.getTenantBySlug(args.slug);
         else if (action === 'listPublicTenants') result = handlers.listPublicTenants();
         else if (action === 'getTenantAdmin') result = handlers.getTenantAdmin(actor, args);
@@ -275,12 +341,14 @@ const server = createServer(async (req, res) => {
         else if (action === 'moveMenuItem') result = handlers.moveMenuItem(actor, args);
         else if (action === 'saveCategory') result = handlers.saveCategory(actor, args);
         else if (action === 'deleteCategory') result = handlers.deleteCategory(actor, args);
-        else if (action === 'placeOrder') result = handlers.placeOrder(args);
+        else if (action === 'placeOrder') result = handlers.placeOrder({ ...args, idempotencyKey });
         else if (action === 'getOrderByToken') result = handlers.getOrderByToken(args.token);
         else if (action === 'getOrdersByTokens') result = handlers.getOrdersByTokens(args.tokens);
-        else if (action === 'lookupOrder') result = handlers.lookupOrder(args);
+        else if (action === 'lookupOrder') result = handlers.lookupOrder({ ...args, clientIp });
         else if (action === 'cancelByCustomer') result = handlers.cancelByCustomer(args.token);
         else if (action === 'markTransferSent') result = handlers.markTransferSent(args);
+        else if (action === 'initializePayment') result = handlers.initializePayment(args);
+        else if (action === 'verifyPayment') result = handlers.verifyPayment(args);
         else if (action === 'listOrders') result = handlers.listOrders(actor, args);
         else if (action === 'transition') result = handlers.transition(actor, args);
         else if (action === 'resolveTransfer') result = handlers.resolveTransfer(actor, args);
@@ -288,9 +356,10 @@ const server = createServer(async (req, res) => {
         else if (action === 'getRiderJob') result = handlers.getRiderJob(args.token);
         else if (action === 'riderAction') result = handlers.riderAction(args);
         else if (action === 'login') {
-          result = handlers.login(args);
+          result = handlers.login({ ...args, clientIp });
           if (result.ok && result.session?.token) {
-            res.setHeader('Set-Cookie', `rorder_session=${result.session.token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure`);
+            const cookieFlags = `Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${isSecureReq ? '; Secure' : ''}`;
+            res.setHeader('Set-Cookie', `rorder_session=${encodeURIComponent(result.session.token)}; ${cookieFlags}`);
           }
         }
         else if (action === 'logout') {
@@ -316,20 +385,21 @@ const server = createServer(async (req, res) => {
         else if (action === 'getRiderReconciliation') result = handlers.getRiderReconciliation(actor, args);
         else if (action === 'remitRiderCash') result = handlers.remitRiderCash(actor, args);
         else if (action === 'getBillingInfo') result = handlers.getBillingInfo(actor, args);
-        else if (action === 'subscribePlan') result = handlers.subscribePlan(actor, args);
+        else if (action === 'subscribePlan') result = await handlers.subscribePlan(actor, args);
         else if (action === 'setTenantPlan') result = handlers.setTenantPlan(actor, args);
         else if (action === 'requestPasswordReset') result = handlers.requestPasswordReset(args);
         else if (action === 'resetPassword') result = handlers.resetPassword(args);
         else if (action === 'signupTenant') {
           result = handlers.signupTenant(actor, args);
           if (result.ok && result.session?.token) {
-            res.setHeader('Set-Cookie', `rorder_session=${result.session.token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure`);
+            const cookieFlags = `Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${isSecureReq ? '; Secure' : ''}`;
+            res.setHeader('Set-Cookie', `rorder_session=${encodeURIComponent(result.session.token)}; ${cookieFlags}`);
           }
         }
         else if (action === 'getReport') result = handlers.getReport(actor, args);
         else if (action === 'listTenantStats') result = handlers.listTenantStats(actor);
         else if (action === 'listLeads') result = handlers.listLeads(actor);
-        else if (action === 'submitLead') result = handlers.submitLead(args);
+        else if (action === 'submitLead') result = handlers.submitLead({ ...args, clientIp });
         else if (action === 'setLeadStatus') result = handlers.setLeadStatus(actor, args);
         else if (action === 'setTenantStatus') result = handlers.setTenantStatus(actor, args);
         else if (action === 'createTenant') result = handlers.createTenant(actor, args);
@@ -354,51 +424,126 @@ const server = createServer(async (req, res) => {
         }
 
         result = await result;
-        const statusCode = result.ok ? 200 : result.code === 'UNAUTHORIZED' ? 401 : result.code === 'FORBIDDEN' ? 403 : result.code === 'NOT_FOUND' ? 404 : 400;
+        const statusCode = result.ok ? 200
+          : result.code === 'UNAUTHORIZED' ? 401
+          : result.code === 'FORBIDDEN' ? 403
+          : result.code === 'NOT_FOUND' ? 404
+          : result.code === 'RATE_LIMITED' ? 429
+          : result.code === 'CONFLICT' ? 409
+          : 400;
         res.writeHead(statusCode, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(result));
       } catch (err) {
-        console.error(`Error in /api/${action}:`, err);
+        console.error(`Error in /api/${action}:`, err?.message || err);
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: false, code: 'SERVER_ERROR', error: 'Internal server error.' }));
       }
+      return;
+    }
+
+    // Serve uploaded images safely from UPLOADS_DIR
+    if (url.pathname.startsWith('/uploads/') && req.method === 'GET') {
+      try {
+        const rel = decodeURIComponent(url.pathname.slice('/uploads/'.length));
+        const candidatePath = resolve(uploadsDir, rel);
+        if (candidatePath.startsWith(uploadsDir + sep) && existsSync(candidatePath) && statSync(candidatePath).isFile()) {
+          const ext = extname(candidatePath).toLowerCase();
+          const mime = MIME_TYPES[ext];
+          if (mime && mime.startsWith('image/')) {
+            serveFile(res, candidatePath, mime, true);
+            return;
+          }
+        }
+      } catch {
+        // invalid URI component
+      }
+      res.writeHead(404).end('Not found');
+      return;
+    }
+
+    // Health check: /health verifies SQLite readiness
+    if (url.pathname === '/health') {
+      try {
+        db.prepare('SELECT 1 as ok').get();
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ status: 'healthy', timestamp: Date.now() }));
+      } catch {
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ status: 'unhealthy', timestamp: Date.now() }));
+      }
+      return;
+    }
+
+    // Serve static files from dist/ (React Single Page App)
+    if (existsSync(distDir)) {
+      try {
+        const rawPath = decodeURIComponent(url.pathname);
+        const candidatePath = resolve(distDir, rawPath === '/' ? 'index.html' : rawPath.replace(/^\//, ''));
+
+        if ((candidatePath === distDir || candidatePath.startsWith(distDir + sep)) && existsSync(candidatePath) && statSync(candidatePath).isFile()) {
+          const ext = extname(candidatePath).toLowerCase();
+          const mime = MIME_TYPES[ext] || 'application/octet-stream';
+          const isImmutable = candidatePath.includes(`${sep}assets${sep}`);
+          serveFile(res, candidatePath, mime, isImmutable);
+          return;
+        }
+      } catch {
+        // fallback to SPA index
+      }
+
+      const indexPath = join(distDir, 'index.html');
+      if (existsSync(indexPath)) {
+        serveFile(res, indexPath, 'text/html; charset=utf-8', false);
+        return;
+      }
+    }
+
+    res.writeHead(404).end('Not found');
+  });
+}
+
+const isEntrypoint = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isEntrypoint) {
+  bootDatabase();
+  const server = createAppServer();
+
+  const sweepTimer = setInterval(() => {
+    try {
+      handlers.expireStaleOrders();
+      handlers.cleanupExpiredRecords?.();
+    } catch (err) {
+      console.error('Error sweeping stale orders:', err);
+    }
+  }, 15000);
+
+  const rlTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [k, v] of rateLimitMap.entries()) {
+      if (v.reset < now) rateLimitMap.delete(k);
+    }
+  }, 120000);
+
+  const shutdown = (signal) => {
+    console.log(`[Server] Received ${signal}, shutting down cleanly...`);
+    clearInterval(sweepTimer);
+    clearInterval(rlTimer);
+    realtime.closeAll();
+    server.close(() => {
+      try {
+        db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+        db.close();
+      } catch {
+        // already closed
+      }
+      process.exit(0);
     });
-    return;
-  }
+    setTimeout(() => process.exit(1), 5000).unref();
+  };
 
-  // Health check: /health
-  if (url.pathname === '/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ status: 'healthy', timestamp: Date.now() }));
-    return;
-  }
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 
-  // Serve static files from dist/ (React Single Page App)
-  if (existsSync(distDir)) {
-    const rawPath = decodeURIComponent(url.pathname);
-    const candidatePath = join(distDir, rawPath === '/' ? 'index.html' : rawPath.replace(/^\//, ''));
-
-    // Prevent directory traversal attacks
-    if (candidatePath.startsWith(distDir) && existsSync(candidatePath) && statSync(candidatePath).isFile()) {
-      const ext = extname(candidatePath).toLowerCase();
-      const mime = MIME_TYPES[ext] || 'application/octet-stream';
-      const isImmutable = candidatePath.includes('assets');
-      serveFile(res, candidatePath, mime, isImmutable);
-      return;
-    }
-
-    // SPA fallback: any deep route (e.g. /store/afnah-dutse, /console/kds) serves index.html
-    const indexPath = join(distDir, 'index.html');
-    if (existsSync(indexPath)) {
-      serveFile(res, indexPath, 'text/html; charset=utf-8', false);
-      return;
-    }
-  }
-
-  res.writeHead(404).end('Not found');
-});
-
-server.listen(PORT, () => {
-  console.log(`> rorder backend server running on http://localhost:${PORT}`);
-});
-
+  server.listen(PORT, () => {
+    console.log(`> rorder backend server running on http://localhost:${PORT}`);
+  });
+}

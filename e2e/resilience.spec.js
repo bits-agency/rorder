@@ -56,7 +56,7 @@ test.describe('when the network misbehaves', () => {
 
   test('the kitchen board warns when the device goes offline', async ({ page }) => {
     await signIn(page, ACCOUNTS.kitchen);
-    await expect(page.getByRole('button', { name: /sound alerts/ })).toBeVisible(); // board has mounted
+    await expect(page.getByRole('button', { name: /sound alerts/i })).toBeVisible(); // board has mounted
     await expect(page.getByText('You are offline')).toHaveCount(0);
     await page.evaluate(() => window.dispatchEvent(new Event('offline')));
     await expect(page.getByText(/You are offline/)).toBeVisible();

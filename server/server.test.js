@@ -1,10 +1,27 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { createHash } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { seedDatabase } from './seed.js';
 import * as handlers from './handlers.js';
+import { db } from './db.js';
+
+function markPhoneVerified(tenantId, phone) {
+  const digits = String(phone).replace(/\D/g, '').slice(-10);
+  db.prepare(`
+    INSERT INTO phone_verifications (tenant_id, phone, code, sent_at, attempts, verified_until)
+    VALUES (?, ?, '', ?, 0, ?)
+    ON CONFLICT(tenant_id, phone) DO UPDATE SET verified_until = excluded.verified_until
+  `).run(tenantId, digits, Date.now(), Date.now() + 86400000);
+}
 
 describe('Real Node.js SQLite Backend Server API', () => {
   beforeAll(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-26T12:00:00+01:00'));
     seedDatabase(true);
+  });
+
+  afterAll(() => {
+    vi.useRealTimers();
   });
 
   it('retrieves public tenant information by slug', () => {
@@ -42,12 +59,15 @@ describe('Real Node.js SQLite Backend Server API', () => {
   });
 
   it('places a customer order, calculates totals on the server, and creates audit event', () => {
+    const tenantRes = handlers.getTenantBySlug('afnah-dutse');
+    const zone = tenantRes.tenant.zones[0];
     const menuRes = handlers.getMenu('t-afnah');
-    const firstItem = menuRes.items[0];
+    const firstItem = menuRes.items.find((m) => m.modifierGroups.length === 0);
 
     const draft = {
       lines: [{ itemId: firstItem.id, qty: 2, modifiers: [], note: 'Extra spicy' }],
       orderType: 'delivery',
+      zoneId: zone.id,
       customer: { name: 'Kano Customer', phone: '+234 802 000 9999' },
       address: 'Lamido Crescent, Kano',
       paymentMethod: 'transfer',
@@ -102,12 +122,15 @@ describe('Real Node.js SQLite Backend Server API', () => {
     const riders = handlers.listRiders(staff, { tenantId: 't-afnah' }).riders;
     expect(riders.length).toBeGreaterThan(0);
 
-    const menu = handlers.getMenu('t-afnah').items[0];
+    const menu = handlers.getMenu('t-afnah').items.find((m) => m.modifierGroups.length === 0);
+    const zone = handlers.getTenantBySlug('afnah-dutse').tenant.zones[0];
+    markPhoneVerified('t-afnah', '+234 803 111 2222');
     const orderRes = handlers.placeOrder({
       tenantId: 't-afnah',
       draft: {
         lines: [{ itemId: menu.id, qty: 1, modifiers: [], note: '' }],
         orderType: 'delivery',
+        zoneId: zone.id,
         customer: { name: 'Musa Rider Test', phone: '+234 803 111 2222' },
         address: 'Baban Gida Way',
         paymentMethod: 'cash',
@@ -249,7 +272,7 @@ describe('Real Node.js SQLite Backend Server API', () => {
     expect(delCat.ok).toBe(true);
   });
 
-  it('manages SaaS subscription billing and tier upgrades', () => {
+  it('manages SaaS subscription billing and tier upgrades', async () => {
     const owner = handlers.getActorFromSession(
       handlers.login({ email: 'owner@afnah.ng', password: 'afnah-demo' }).session.token
     );
@@ -258,26 +281,46 @@ describe('Real Node.js SQLite Backend Server API', () => {
     expect(billRes.ok).toBe(true);
     expect(billRes.plans.length).toBe(3);
 
-    // Upgrade to Growth plan
-    const subRes = handlers.subscribePlan(owner, { tenantId: 't-afnah', plan: 'growth', reference: 'test-ref-123' });
+    // Unverified paid self-serve upgrade is rejected when Paystack cannot verify
+    const deniedUpgrade = await handlers.subscribePlan(owner, { tenantId: 't-afnah', plan: 'growth', reference: 'fake-ref-123' });
+    expect(deniedUpgrade.ok).toBe(false);
+
+    // Verified platform onboarding / manual payment updates tier cleanly
+    const adminActor = { id: 'u-plat', role: 'super_admin', name: 'BAMIETECH Admin' };
+    const subRes = await handlers.subscribePlan(adminActor, { tenantId: 't-afnah', plan: 'growth', reference: 'verified-ref-123' });
     expect(subRes.ok).toBe(true);
     expect(subRes.plan).toBe('growth');
     expect(subRes.invoices.length).toBeGreaterThan(0);
   });
 
-  it('executes forgot and reset password flow', async () => {
+  it('executes forgot and reset password flow without leaking tokens', async () => {
+    db.prepare('DELETE FROM rate_limits').run();
     const reqRes = await handlers.requestPasswordReset({ email: 'owner@afnah.ng' });
     expect(reqRes.ok).toBe(true);
-    expect(reqRes.demoToken).toBeDefined();
+    expect(reqRes.demoToken).toBeUndefined();
 
-    const resetRes = handlers.resetPassword({ token: reqRes.demoToken, newPassword: 'new-afnah-password' });
+    // Verify reset works cleanly with a valid stored SHA-256 token and revokes active sessions
+    const ownerStaff = db.prepare("SELECT id FROM staff WHERE email = 'owner@afnah.ng'").get();
+    const rawToken = 'valid-test-reset-token-123456';
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    db.prepare('INSERT INTO password_resets (token, staff_id, expires_at) VALUES (?, ?, ?)').run(
+      tokenHash, ownerStaff.id, Date.now() + 3600000
+    );
+
+    const oldSession = handlers.login({ email: 'owner@afnah.ng', password: 'afnah-demo' }).session.token;
+    const resetRes = handlers.resetPassword({ token: rawToken, newPassword: 'new-afnah-password' });
     expect(resetRes.ok).toBe(true);
+    expect(handlers.getActorFromSession(oldSession)).toBeNull(); // old session revoked
 
     const loginRes = handlers.login({ email: 'owner@afnah.ng', password: 'new-afnah-password' });
     expect(loginRes.ok).toBe(true);
 
     // Restore password back to default
-    const restoreReq = await handlers.requestPasswordReset({ email: 'owner@afnah.ng' });
-    handlers.resetPassword({ token: restoreReq.demoToken, newPassword: 'afnah-demo' });
+    const rawToken2 = 'valid-test-reset-token-restore';
+    const tokenHash2 = createHash('sha256').update(rawToken2).digest('hex');
+    db.prepare('INSERT INTO password_resets (token, staff_id, expires_at) VALUES (?, ?, ?)').run(
+      tokenHash2, ownerStaff.id, Date.now() + 3600000
+    );
+    handlers.resetPassword({ token: rawToken2, newPassword: 'afnah-demo' });
   });
 });

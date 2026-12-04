@@ -310,8 +310,8 @@ export default function Landing() {
                     {c.tag && (
                       <span
                         style={{
-                          background: active ? 'var(--brand)' : '#e2e8f0',
-                          color: active ? '#fff' : 'var(--brand-strong)',
+                          background: active ? 'var(--brand)' : 'var(--brand-soft)',
+                          color: active ? 'var(--brand-ink)' : 'var(--brand-deep)',
                           fontSize: '0.7rem',
                           fontWeight: 700,
                           padding: '1px 6px',
@@ -363,7 +363,7 @@ export default function Landing() {
                           left: '50%',
                           transform: 'translateX(-50%)',
                           background: 'var(--brand)',
-                          color: '#fff',
+                          color: 'var(--brand-ink)',
                           fontSize: '0.72rem',
                           fontWeight: 700,
                           padding: '2px 10px',
@@ -466,7 +466,7 @@ export default function Landing() {
       {/* SEO Rich Multi-Column Footer */}
       <footer className="mk-footer">
         <div className="mk-wrap">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 32, paddingBottom: 32, borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 32, paddingBottom: 32, borderBottom: '1px solid var(--line)' }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
                 <img src="/rorder-logo.png" alt="rorder" style={{ height: 32, width: 'auto', borderRadius: 8, objectFit: 'contain' }} />
@@ -480,7 +480,7 @@ export default function Landing() {
             </div>
 
             <div>
-              <b style={{ color: '#fff', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Product & Plans</b>
+              <b style={{ color: 'var(--ink)', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Product & Plans</b>
               <div style={{ display: 'grid', gap: 8, fontSize: '0.82rem' }}>
                 <Link to="/pricing">Pricing & Plans</Link>
                 <a href="#features">Kitchen Display (KDS)</a>
@@ -490,7 +490,7 @@ export default function Landing() {
             </div>
 
             <div>
-              <b style={{ color: '#fff', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Solutions & Architecture</b>
+              <b style={{ color: 'var(--ink)', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Solutions & Architecture</b>
               <div style={{ display: 'grid', gap: 8, fontSize: '0.82rem' }}>
                 <a href="#features">Custom Subdomains & SSL</a>
                 <a href="#features">Thermal Receipt Printing</a>
@@ -500,7 +500,7 @@ export default function Landing() {
             </div>
 
             <div>
-              <b style={{ color: '#fff', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Company & Trust</b>
+              <b style={{ color: 'var(--ink)', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Company & Trust</b>
               <div style={{ display: 'grid', gap: 8, fontSize: '0.82rem' }}>
                 <Link to="/privacy">Privacy Notice (NDPR)</Link>
                 <Link to="/terms">Terms of Service</Link>

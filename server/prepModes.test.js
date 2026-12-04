@@ -1,8 +1,28 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as handlers from './handlers.js';
 import { db } from './db.js';
+import { seedDatabase } from './seed.js';
+
+function markPhoneVerified(tenantId, phone) {
+  const digits = String(phone).replace(/\D/g, '').slice(-10);
+  db.prepare(`
+    INSERT INTO phone_verifications (tenant_id, phone, code, sent_at, attempts, verified_until)
+    VALUES (?, ?, '', ?, 0, ?)
+    ON CONFLICT(tenant_id, phone) DO UPDATE SET verified_until = excluded.verified_until
+  `).run(tenantId, digits, Date.now(), Date.now() + 86400000);
+}
 
 describe('Group 4: Nigerian Kitchen Preparation Modes & Fast Packing', () => {
+  beforeAll(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-26T12:00:00+01:00'));
+    seedDatabase(true);
+  });
+
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
   const actor = {
     id: 's-owner',
     name: 'Afnah Manager',
@@ -18,7 +38,7 @@ describe('Group 4: Nigerian Kitchen Preparation Modes & Fast Packing', () => {
       tenantId: 't-afnah',
       item: {
         id: jollofId,
-        categoryId: 'cat-rice',
+        categoryId: 'nigerian',
         name: 'Party Jollof & Dodo (Warm Pot)',
         description: 'Pre-cooked in hot warmers, fast packing',
         price: 3500,
@@ -36,7 +56,7 @@ describe('Group 4: Nigerian Kitchen Preparation Modes & Fast Packing', () => {
       tenantId: 't-afnah',
       item: {
         id: catfishId,
-        categoryId: 'cat-grills',
+        categoryId: 'grills',
         name: 'Whole Roasted Catfish with Chips',
         description: 'Grilled fresh on hot coals upon ticket arrival',
         price: 9000,
@@ -61,11 +81,14 @@ describe('Group 4: Nigerian Kitchen Preparation Modes & Fast Packing', () => {
   });
 
   it('allows 1-tap "Pack Now" transition directly from placed to ready for pre-cooked dishes', () => {
+    markPhoneVerified('t-afnah', '+234 803 123 4567');
+    const zone = handlers.getTenantBySlug('afnah-dutse').tenant.zones[0];
     // Place a new order
     const orderRes = handlers.placeOrder({
       tenantId: 't-afnah',
       draft: {
         orderType: 'delivery',
+        zoneId: zone.id,
         address: 'Plot 12, Garki 2, Abuja',
         customer: { name: 'Amina Bello', phone: '+234 803 123 4567' },
         lines: [
@@ -90,10 +113,13 @@ describe('Group 4: Nigerian Kitchen Preparation Modes & Fast Packing', () => {
   });
 
   it('supports standard 2-step prep (placed -> preparing -> ready) for cooked-to-order grills', () => {
+    markPhoneVerified('t-afnah', '+234 802 987 6543');
+    const zone = handlers.getTenantBySlug('afnah-dutse').tenant.zones[0];
     const orderRes = handlers.placeOrder({
       tenantId: 't-afnah',
       draft: {
         orderType: 'delivery',
+        zoneId: zone.id,
         address: 'Maitama, Abuja',
         customer: { name: 'Emeka Okafor', phone: '+234 802 987 6543' },
         lines: [

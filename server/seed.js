@@ -1,21 +1,32 @@
-import { db } from './db.js';
+import { db, withTransaction } from './db.js';
 import { hashPassword } from './handlers.js';
 import { DEMO_STAFF, MENU_ITEMS, SEED_ORDERS, TENANTS } from '../src/data/tenants.js';
 
 export function ensureSuperAdmin() {
   try {
-    const email = 'ibamidele029@gmail.com';
-    const existing = db.prepare('SELECT id FROM staff WHERE email = ?').get(email);
+    const email = String(process.env.SUPERADMIN_EMAIL || '').trim().toLowerCase();
+    const password = String(process.env.SUPERADMIN_PASSWORD || '');
+    const name = String(process.env.SUPERADMIN_NAME || 'BAMIETECH Superadmin').trim();
+
+    if (!email || !password) {
+      const hasAnyAdmin = db.prepare("SELECT id FROM staff WHERE role = 'super_admin' LIMIT 1").get();
+      if (!hasAnyAdmin && process.env.NODE_ENV === 'production') {
+        console.warn('[Bootstrap] No super_admin account exists. Set SUPERADMIN_EMAIL and SUPERADMIN_PASSWORD to provision one.');
+      }
+      return;
+    }
+
+    const existing = db.prepare('SELECT id, role FROM staff WHERE lower(email) = ?').get(email);
     const now = Date.now();
     if (!existing) {
       db.prepare(`
         INSERT INTO staff (id, tenant_id, name, email, password, role, active, created_at)
-        VALUES (?, NULL, 'Bamidele Ibrahim (MD)', ?, ?, 'super_admin', 1, ?)
-      `).run('u-plat-super-ibamie', email, hashPassword('Akidah22#'), now);
-    } else {
+        VALUES (?, NULL, ?, ?, ?, 'super_admin', 1, ?)
+      `).run('u-plat-super-admin', name, email, hashPassword(password), now);
+    } else if (process.env.RESET_SUPERADMIN_ON_BOOT === 'true') {
       db.prepare(`
-        UPDATE staff SET password = ?, role = 'super_admin', active = 1, name = 'Bamidele Ibrahim (MD)' WHERE email = ?
-      `).run(hashPassword('Akidah22#'), email);
+        UPDATE staff SET password = ?, role = 'super_admin', active = 1 WHERE id = ?
+      `).run(hashPassword(password), existing.id);
     }
   } catch (err) {
     console.error('Error ensuring superadmin:', err);
@@ -23,8 +34,8 @@ export function ensureSuperAdmin() {
 }
 
 export function seedDatabase(force = false) {
-  if (force) {
-    try {
+  withTransaction(() => {
+    if (force) {
       db.exec(`
         DELETE FROM order_events;
         DELETE FROM order_items;
@@ -46,14 +57,20 @@ export function seedDatabase(force = false) {
         DELETE FROM rider_reconciliations;
         DELETE FROM tenant_invoices;
         DELETE FROM password_resets;
+        DELETE FROM idempotency_keys;
       `);
-    } catch {}
-  } else {
-    const count = db.prepare('SELECT count(*) as count FROM tenants').get().count;
-    if (count > 0) return;
-  }
+    } else {
+      const count = db.prepare('SELECT count(*) as count FROM tenants').get().count;
+      if (count > 0) return;
+    }
 
-  console.log('Seeding SQLite database with initial restaurant data...');
+    console.log('Seeding SQLite database with initial restaurant data...');
+    _runSeedBody();
+    console.log('Database successfully seeded!');
+  });
+}
+
+function _runSeedBody() {
 
   const insertTenant = db.prepare(`
     INSERT INTO tenants (
@@ -218,7 +235,7 @@ export function seedDatabase(force = false) {
   }
 
   for (const s of DEMO_STAFF) {
-    insertStaff.run(s.id, s.tenantId, s.name, s.email, s.password, s.role, s.active ? 1 : 0, now);
+    insertStaff.run(s.id, s.tenantId, s.name, s.email, hashPassword(s.password), s.role, s.active ? 1 : 0, now);
   }
 
   for (const o of SEED_ORDERS) {
@@ -251,6 +268,4 @@ export function seedDatabase(force = false) {
       );
     }
   }
-
-  console.log('Database successfully seeded!');
 }

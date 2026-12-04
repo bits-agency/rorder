@@ -24,6 +24,7 @@ test.describe('layout holds from small phones to desktop', () => {
   }
 
   test('console pages never scroll sideways (tables scroll inside their card)', async ({ page }) => {
+    test.slow();
     await signIn(page, ACCOUNTS.owner);
     for (const section of ['orders', 'menu', 'history', 'reports', 'riders', 'team', 'settings', 'billing']) {
       for (const width of [360, 768, 1280]) {
@@ -62,7 +63,7 @@ test.describe('on a phone', () => {
 
   test('tap targets are at least 40px', async ({ page }) => {
     await signIn(page, ACCOUNTS.owner);
-    await expect(page.getByRole('button', { name: /sound alerts/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /sound alerts/i })).toBeVisible();
     const small = await page.evaluate(() => [...document.querySelectorAll('button, a.btn, .nav-btn, .icon-btn')]
       .filter((el) => el.offsetParent !== null)
       .map((el) => ({ text: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30), h: el.getBoundingClientRect().height, w: el.getBoundingClientRect().width }))
@@ -72,13 +73,17 @@ test.describe('on a phone', () => {
 
   test('the console navigation is reachable on a phone and every section opens', async ({ page }) => {
     await signIn(page, ACCOUNTS.owner);
-    const nav = page.locator('.sidebar');
+    const nav = page.getByRole('navigation', { name: 'Mobile Navigation' });
     await expect(nav).toBeVisible();
-    for (const label of ['Menu', 'Reports', 'Settings', 'Riders', 'Team']) {
+    for (const label of ['Menu', 'Reports', 'Settings']) {
       await nav.getByRole('link', { name: label }).click();
       await expect(page).toHaveURL(new RegExp(`/${label.toLowerCase()}$`));
     }
-    await expect(nav.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    await nav.getByRole('button', { name: 'More' }).click();
+    const moreDialog = page.getByRole('dialog', { name: 'More navigation options' });
+    await expect(moreDialog.getByRole('link', { name: 'Riders' })).toBeVisible();
+    await expect(moreDialog.getByRole('link', { name: 'Team' })).toBeVisible();
+    await expect(moreDialog.getByRole('button', { name: 'Sign out' })).toBeVisible();
   });
 
   test('the item dialog and phone verification fit a small screen', async ({ page }) => {

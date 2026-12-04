@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { ArrowLeft, ChefHat, Lock, Store } from 'lucide-react';
 import { useMutation, useSession } from '../api/react';
 import { DEMO_MODE } from '../config';
-import { DEMO_STAFF } from '../data/tenants';
+import { isPlatformStaff } from '../data/platformRoles';
 import { themeStyle } from '../utils/color';
 import { useDocumentMeta, useNoIndex } from '../utils/hooks';
 
@@ -18,13 +18,19 @@ export default function RestaurantStaffLogin() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [demoStaff, setDemoStaff] = useState([]);
+
+  useEffect(() => {
+    if (!DEMO_MODE) return;
+    import('../data/tenants').then((m) => setDemoStaff(m.DEMO_STAFF || [])).catch(() => {});
+  }, []);
 
   useDocumentMeta(`${tenant.name} Staff Portal · rorder`, tenant.brandColor, tenant.logo);
   useNoIndex();
 
-  // If already logged in for this restaurant, route directly to orders or KDS
-  if (session && (session.tenantId === tenant.id || session.role === 'platform_admin')) {
-    const target = location.state?.from || (session.role === 'kitchen' ? `/staff/${tenant.slug}/kds` : `/staff/${tenant.slug}/orders`);
+  // If already logged in for this restaurant, route directly to orders
+  if (session && (session.tenantId === tenant.id || isPlatformStaff(session.role))) {
+    const target = location.state?.from || `/staff/${tenant.slug}/orders`;
     return <Navigate to={target} replace />;
   }
 
@@ -35,18 +41,18 @@ export default function RestaurantStaffLogin() {
     const result = await login({ email: email.trim(), password });
     if (result.ok) {
       const s = result.session;
-      if (s.role !== 'platform_admin' && s.tenantId !== tenant.id) {
+      if (!isPlatformStaff(s.role) && s.tenantId !== tenant.id) {
         setError(`This account does not belong to ${tenant.name}. Please sign in to your assigned restaurant portal.`);
         return;
       }
-      const destination = location.state?.from || (s.role === 'kitchen' ? `/staff/${tenant.slug}/kds` : `/staff/${tenant.slug}/orders`);
+      const destination = location.state?.from || `/staff/${tenant.slug}/orders`;
       navigate(destination, { replace: true });
     } else {
       setError(result.error || 'Incorrect email or password.');
     }
   };
 
-  const restaurantStaff = DEMO_STAFF.filter((s) => s.tenantId === tenant.id);
+  const restaurantStaff = demoStaff.filter((s) => s.tenantId === tenant.id);
 
   return (
     <div

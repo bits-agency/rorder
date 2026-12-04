@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Check, MapPin, Navigation, Phone, UserX } from 'lucide-react';
+import { subscribeRealtimeChannel } from '../api/db';
 import { useMutation, useQuery } from '../api/react';
 import { Gate } from '../components/QueryState';
 import { formatNaira } from '../utils/pricing';
@@ -12,6 +14,7 @@ export default function RiderPage() {
   const { token } = useParams();
   useDocumentMeta('Rider Delivery Portal');
   useNoIndex();
+  useEffect(() => subscribeRealtimeChannel({ deliveryToken: token }), [token]);
   const query = useQuery('getRiderJob', { token });
   const [act, { pending }] = useMutation('riderAction');
 
@@ -38,9 +41,21 @@ export default function RiderPage() {
 
 function Job({ job, act, pending, token }) {
   useDocumentMeta(`Delivery #${job.orderId} · ${job.restaurant.name}`, job.restaurant.brandColor, job.restaurant.logo);
+  const [pin, setPin] = useState('');
+  const [pinError, setPinError] = useState('');
   const open = job.status === 'out_for_delivery';
   const picked = job.deliveryStatus === 'picked_up';
   const owesCash = job.collectCash > 0;
+
+  const markDelivered = async () => {
+    setPinError('');
+    if (job.requireDeliveryOtp && !/^\d{4}$/.test(pin.trim())) {
+      setPinError('Enter the customer’s 4-digit delivery PIN.');
+      return;
+    }
+    const res = await act({ token, action: 'delivered', ...(job.requireDeliveryOtp ? { deliveryOtp: pin.trim() } : {}) });
+    if (res && !res.ok && res.error) setPinError(res.error);
+  };
 
   return (
     <div
@@ -197,6 +212,25 @@ function Job({ job, act, pending, token }) {
               </div>
             )}
 
+            {job.requireDeliveryOtp && (
+              <div style={{ display: 'grid', gap: 6, padding: '10px 12px', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10 }}>
+                <label htmlFor="delivery-pin-input" style={{ fontSize: '0.82rem', fontWeight: 700, color: '#9a3412' }}>
+                  Customer 4-digit delivery PIN
+                </label>
+                <input
+                  id="delivery-pin-input"
+                  className="input"
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder="Enter 4-digit PIN"
+                  value={pin}
+                  onChange={(e) => { setPin(e.target.value.replace(/\D/g, '').slice(0, 4)); setPinError(''); }}
+                  style={{ letterSpacing: '0.2em', fontWeight: 700, fontSize: '1.05rem', textAlign: 'center', background: '#fff' }}
+                />
+                {pinError && <p className="error-text" role="alert" style={{ margin: 0 }}>{pinError}</p>}
+              </div>
+            )}
+
             <button
               className="btn btn-primary btn-block"
               style={{
@@ -206,7 +240,7 @@ function Job({ job, act, pending, token }) {
                 background: 'var(--brand, #059669)',
               }}
               disabled={pending}
-              onClick={() => act({ token, action: 'delivered' })}
+              onClick={markDelivered}
             >
               <Check size={18} /> Mark Delivered {owesCash ? '& Cash Received' : ''}
             </button>

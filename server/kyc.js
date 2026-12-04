@@ -1,7 +1,14 @@
 import { createHmac } from 'node:crypto';
 import { db } from './db.js';
 
-const KYC_SECRET = process.env.KYC_SECRET_KEY || 'rorder_kyc_internal_hmac_secret';
+const DEV_KYC_SECRET = 'rorder_dev_kyc_hmac_secret';
+function getKycSecret() {
+  const configured = process.env.KYC_SECRET_KEY;
+  if (process.env.NODE_ENV === 'production' && (!configured || configured === 'rorder_kyc_internal_hmac_secret' || configured === DEV_KYC_SECRET)) {
+    throw new Error('KYC_SECRET_KEY must be set to a strong unique secret in production.');
+  }
+  return configured || DEV_KYC_SECRET;
+}
 
 /**
  * Hash NIN using HMAC-SHA256 so the raw NIN is never queryable in cleartext,
@@ -9,7 +16,7 @@ const KYC_SECRET = process.env.KYC_SECRET_KEY || 'rorder_kyc_internal_hmac_secre
  */
 export function hashNin(nin) {
   const clean = String(nin || '').replace(/\D/g, '');
-  return createHmac('sha256', KYC_SECRET).update(clean).digest('hex');
+  return createHmac('sha256', getKycSecret()).update(clean).digest('hex');
 }
 
 /**
@@ -60,7 +67,7 @@ export async function verifyOwnerNin({ nin, ownerName, dateOfBirth, cacNumber, t
     return {
       ok: false,
       code: 'DUPLICATE_NIN',
-      error: `This NIN is already registered with another business (${duplicate.name}). One person cannot operate multiple disconnected entities without manual compliance verification.`,
+      error: 'This NIN is already registered with another restaurant account. Contact compliance support if this belongs to your business.',
     };
   }
 

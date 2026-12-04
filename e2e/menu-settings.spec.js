@@ -190,7 +190,7 @@ test.describe('restaurant settings', () => {
     await shop.goto('/r/afnah-dutse');
     await addDish(shop, 'Chapman');
     await addDish(shop, 'Chapman'); // 9,000 + VAT is over the limit
-    await expect(shop.getByRole('button', { name: /Cash on/ })).toBeDisabled();
+    await expect(shop.getByRole('button', { name: /^Cash/ })).toBeDisabled();
     await expect(shop.getByText(/Cash orders are limited to ₦5,000/)).toBeVisible();
     await expect(shop.getByRole('button', { name: 'Bank transfer' })).toHaveAttribute('aria-pressed', 'true');
   });

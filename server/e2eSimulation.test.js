@@ -1,8 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as handlers from './handlers.js';
 import { db } from './db.js';
 
 describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
+  beforeAll(() => {
+    db.prepare('DELETE FROM email_logs').run();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-10-26T12:00:00+01:00'));
+  });
+
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
   const runId = Date.now().toString(36);
   const ownerEmail = `fatima_${runId}@mamaputexpress.ng`;
   const customerPhone = `080${Math.floor(10000000 + Math.random() * 89999999)}`;
@@ -14,7 +24,7 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
   let orderId = null;
   let deliveryToken = null;
 
-  it('Step 1: Restaurant Owner signs up for Free Pilot on rorder.ng', () => {
+  it('Step 1: Restaurant Owner signs up for Free Pilot on rorder.ng', async () => {
     const signupRes = handlers.signupTenant(null, {
       ownerName: 'Hajia Fatima Aliyu',
       email: ownerEmail,
@@ -41,11 +51,12 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
 
     const tenantRow = db.prepare('SELECT slug, plan, delivery_mode FROM tenants WHERE id = ?').get(tenantId);
     expect(tenantRow).toBeDefined();
-    expect(tenantRow.plan).toBe('pilot');
+    expect(tenantRow.plan).toBe('free');
     expect(tenantRow.delivery_mode).toBe('zones'); // Default before configuration
     tenantSlug = tenantRow.slug;
 
-    // Verify Welcome email was generated in outbox
+    // Allow async fire-and-forget welcome email logger to complete
+    await Promise.resolve();
     const emailRes = handlers.listEmailLogs({ role: 'super_admin' }, {});
     expect(emailRes.ok).toBe(true);
     const welcomeLog = emailRes.logs.find((l) => l.recipient === ownerEmail && l.template === 'welcome');
@@ -148,6 +159,13 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
   });
 
   it('Step 4: Customer discovers storefront, orders food, and sees ₦0 delivery fee (pay bikeman directly)', () => {
+    const digits = customerPhone.replace(/\D/g, '').slice(-10);
+    db.prepare(`
+      INSERT INTO phone_verifications (tenant_id, phone, code, sent_at, attempts, verified_until)
+      VALUES (?, ?, '', ?, 0, ?)
+      ON CONFLICT(tenant_id, phone) DO UPDATE SET verified_until = excluded.verified_until
+    `).run(tenantId, digits, Date.now(), Date.now() + 86400000);
+
     const menuRes = handlers.getMenu(tenantId);
     const egusi = menuRes.items.find((i) => i.name.includes('Egusi'));
     const asun = menuRes.items.find((i) => i.name.includes('Asun'));

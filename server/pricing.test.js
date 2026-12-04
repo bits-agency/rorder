@@ -47,7 +47,7 @@ describe('Group 1: Public SaaS, Pricing & Real Tenant Provisioning Integration T
     expect(dupRes.code).toBe('CONFLICT');
   });
 
-  it('provisions a restaurant on Growth tier when selected from pricing page', () => {
+  it('provisions on Free Pilot even if paid tier requested without payment, recording intendedPlan', () => {
     const growthRes = handlers.signupTenant(null, {
       ownerName: 'Ngozi Okonjo',
       email: 'ngozi@lagoskitchen.ng',
@@ -60,9 +60,10 @@ describe('Group 1: Public SaaS, Pricing & Real Tenant Provisioning Integration T
     });
 
     expect(growthRes.ok).toBe(true);
+    expect(growthRes.tenant.intendedPlan).toBe('growth');
     const tenantRes = handlers.getTenantBySlug(growthRes.tenant.slug);
     expect(tenantRes.ok).toBe(true);
-    expect(tenantRes.tenant.plan).toBe('growth');
+    expect(tenantRes.tenant.plan).toBe('free');
   });
 });
 

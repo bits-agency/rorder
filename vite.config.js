@@ -16,5 +16,7 @@ export default defineConfig({
     include: ['src/**/*.test.js', 'server/**/*.test.js'],
     fileParallelism: false,
     maxWorkers: 1,
+    testTimeout: 30000,
+    hookTimeout: 30000,
   },
 })

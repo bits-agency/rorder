@@ -1,4 +1,19 @@
-import { seed } from './seed';
+import { API_BASE_URL } from '../config';
+
+const EMPTY_SEED = () => ({
+  tenants: [],
+  menu: [],
+  orders: [],
+  staff: [],
+  leads: [],
+  session: null,
+  otps: {},
+  verified: {},
+  limits: { login: {}, lookup: {}, lead: {}, 'otp-daily': {} },
+});
+
+const USE_SEED = import.meta.env?.VITE_DEMO_MODE !== 'false' || import.meta.env?.VITE_USE_MOCK === 'true';
+const { seed } = USE_SEED ? await import('./seed') : { seed: EMPTY_SEED };
 
 // The mock "database" and realtime state coordinator.
 // It syncs between tabs via the storage event AND via Server-Sent Events from the real backend.
@@ -64,22 +79,44 @@ if (typeof window !== 'undefined') {
       emit();
     }
   });
+}
 
-  if (typeof EventSource !== 'undefined') {
-    try {
-      const sse = new EventSource('/events');
-      sse.onmessage = () => {
-        version += 1;
-        emit();
-      };
-      for (const ev of ['orders.changed', 'menu.changed', 'tenant.changed', 'order.changed', 'delivery.changed']) {
-        sse.addEventListener(ev, () => {
-          version += 1;
-          emit();
-        });
-      }
-    } catch {
-      // SSE not available
+/**
+ * Subscribe to a parameterized Server-Sent Events (SSE) realtime channel (`tenantId`,
+ * `orderToken`, `deliveryToken`, or empty params for authenticated platform admins).
+ */
+export function subscribeRealtimeChannel({ tenantId, orderToken, deliveryToken, wildcard = false } = {}) {
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined') return () => {};
+  if (import.meta.env.VITE_USE_MOCK === 'true') return () => {};
+  if (!tenantId && !orderToken && !deliveryToken && !wildcard) return () => {};
+
+  const qs = new URLSearchParams();
+  if (tenantId) qs.set('tenantId', tenantId);
+  if (orderToken) qs.set('orderToken', orderToken);
+  if (deliveryToken) qs.set('deliveryToken', deliveryToken);
+
+  let sse = null;
+  try {
+    const queryStr = qs.toString();
+    const url = `${API_BASE_URL}/events${queryStr ? `?${queryStr}` : ''}`;
+    sse = new EventSource(url, { withCredentials: true });
+    const bump = () => {
+      version += 1;
+      emit();
+    };
+    sse.onmessage = bump;
+    for (const ev of ['orders.changed', 'menu.changed', 'tenant.changed', 'order.changed', 'delivery.changed']) {
+      sse.addEventListener(ev, bump);
     }
+  } catch {
+    return () => {};
   }
+
+  return () => {
+    try {
+      sse?.close();
+    } catch {
+      // ignore close errors
+    }
+  };
 }

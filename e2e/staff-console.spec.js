@@ -19,7 +19,7 @@ test.describe('roles and access', () => {
 
   test('staff are kept inside their own restaurant and signed-out visitors go to login', async ({ page }) => {
     await page.goto('/staff/afnah-dutse/orders');
-    await expect(page).toHaveURL(/\/staff\/login/);
+    await expect(page).toHaveURL(/\/(staff\/login|restaurant\/[^/]+\/staff)/);
     await signIn(page, ACCOUNTS.mama);
     await expect(page).toHaveURL(/mama-put-kitchen\/orders/);
     await page.goto('/staff/afnah-dutse/orders');
@@ -44,7 +44,7 @@ test.describe('roles and access', () => {
     await signIn(page, ACCOUNTS.owner);
     await signOut(page);
     await page.goto('/staff/afnah-dutse/orders');
-    await expect(page).toHaveURL(/\/staff\/login/);
+    await expect(page).toHaveURL(/\/(staff\/login|restaurant\/[^/]+\/staff)/);
   });
 });
 

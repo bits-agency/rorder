@@ -72,15 +72,18 @@ describe('Group 3: Transactional Email Infrastructure & Diagnostics', () => {
     expect(testLog.template).toBe('test');
   });
 
-  it('requestPasswordReset issues token, writes to DB, and handles unknown emails safely', async () => {
+  it('requestPasswordReset issues hashed token, never leaks demoToken, and handles unknown emails safely', async () => {
     // Known email (seeded owner@afnah.ng)
+    db.prepare('DELETE FROM rate_limits').run();
+    const staff = db.prepare("SELECT id FROM staff WHERE lower(email) = 'owner@afnah.ng'").get();
     const knownRes = await handlers.requestPasswordReset({ email: 'owner@afnah.ng' });
     expect(knownRes.ok).toBe(true);
     expect(knownRes.sent).toBe(true);
-    expect(knownRes.demoToken).toBeDefined();
+    expect(knownRes.demoToken).toBeUndefined();
 
-    const row = db.prepare('SELECT token FROM password_resets WHERE token = ?').get(knownRes.demoToken);
+    const row = db.prepare('SELECT token FROM password_resets WHERE staff_id = ?').get(staff.id);
     expect(row).toBeDefined();
+    expect(row.token).toHaveLength(64); // SHA-256 hex digest
 
     // Unknown email returns safe true without leaking whether account exists
     const unknownRes = await handlers.requestPasswordReset({ email: 'nonexistent@nowhere.ng' });

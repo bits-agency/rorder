@@ -1,8 +1,28 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as handlers from './handlers.js';
 import { db } from './db.js';
+import { seedDatabase } from './seed.js';
+
+function markPhoneVerified(tenantId, phone) {
+  const digits = String(phone).replace(/\D/g, '').slice(-10);
+  db.prepare(`
+    INSERT INTO phone_verifications (tenant_id, phone, code, sent_at, attempts, verified_until)
+    VALUES (?, ?, '', ?, 0, ?)
+    ON CONFLICT(tenant_id, phone) DO UPDATE SET verified_until = excluded.verified_until
+  `).run(tenantId, digits, Date.now(), Date.now() + 86400000);
+}
 
 describe('Flexible Delivery Modes & Dispatch (zones, free, pay_rider)', () => {
+  beforeAll(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-26T12:00:00+01:00'));
+    seedDatabase(true);
+  });
+
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
   const actor = {
     id: 's-owner',
     name: 'Afnah Manager',
@@ -48,8 +68,9 @@ describe('Flexible Delivery Modes & Dispatch (zones, free, pay_rider)', () => {
       patch: { deliveryMode: 'pay_rider' },
     });
 
-    const item = db.prepare('SELECT id, price FROM items WHERE tenant_id = ? AND is_available = 1 LIMIT 1').get('t-afnah');
+    const item = handlers.getMenu('t-afnah').items.find((m) => m.modifierGroups.length === 0);
     expect(item).toBeDefined();
+    markPhoneVerified('t-afnah', '08023456789');
 
     const orderRes = handlers.placeOrder({
       tenantId: 't-afnah',
@@ -75,7 +96,8 @@ describe('Flexible Delivery Modes & Dispatch (zones, free, pay_rider)', () => {
       patch: { deliveryMode: 'free' },
     });
 
-    const item = db.prepare('SELECT id, price FROM items WHERE tenant_id = ? AND is_available = 1 LIMIT 1').get('t-afnah');
+    const item = handlers.getMenu('t-afnah').items.find((m) => m.modifierGroups.length === 0);
+    markPhoneVerified('t-afnah', '08033445566');
 
     const orderRes = handlers.placeOrder({
       tenantId: 't-afnah',
@@ -101,7 +123,8 @@ describe('Flexible Delivery Modes & Dispatch (zones, free, pay_rider)', () => {
       patch: { deliveryMode: 'pay_rider' },
     });
 
-    const item = db.prepare('SELECT id, price FROM items WHERE tenant_id = ? AND is_available = 1 LIMIT 1').get('t-afnah');
+    const item = handlers.getMenu('t-afnah').items.find((m) => m.modifierGroups.length === 0);
+    markPhoneVerified('t-afnah', '08123456780');
     const orderRes = handlers.placeOrder({
       tenantId: 't-afnah',
       draft: {

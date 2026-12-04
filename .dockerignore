@@ -1,0 +1,14 @@
+node_modules
+dist
+dist-e2e
+data/*.sqlite*
+data/*.db*
+public/uploads/*
+!public/uploads/.gitkeep
+.env
+.env.*
+!.env.example
+test-results
+playwright-report
+.git
+

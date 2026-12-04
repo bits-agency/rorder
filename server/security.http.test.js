@@ -1,0 +1,322 @@
+import { createHmac } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createAppServer } from './index.js';
+import { seedDatabase } from './seed.js';
+import { db } from './db.js';
+import * as handlers from './handlers.js';
+
+describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', () => {
+  let server;
+  let baseUrl;
+  let ownerCookie = '';
+  let kitchenCookie = '';
+
+  async function postApi(action, body = {}, headers = {}) {
+    const res = await fetch(`${baseUrl}/api/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+    const json = await res.json();
+    return { status: res.status, headers: res.headers, json };
+  }
+
+  beforeAll(async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-10-26T12:00:00+01:00'));
+    seedDatabase(true);
+    process.env.PAYSTACK_SECRET_KEY = 'sk_test_integration_secret';
+
+    server = createAppServer();
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const ownerLogin = await postApi('login', { email: 'owner@afnah.ng', password: 'afnah-demo' });
+    ownerCookie = ownerLogin.headers.get('set-cookie')?.split(';')[0] || '';
+
+    const kitchenLogin = await postApi('login', { email: 'kitchen@afnah.ng', password: 'afnah-kitchen' });
+    kitchenCookie = kitchenLogin.headers.get('set-cookie')?.split(';')[0] || '';
+  });
+
+  afterAll(async () => {
+    vi.useRealTimers();
+    if (server) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('SEC-01: /api/requestPasswordReset never leaks demoToken', async () => {
+    db.prepare('DELETE FROM rate_limits').run();
+    const res = await postApi('requestPasswordReset', { email: 'owner@afnah.ng' });
+    expect(res.status).toBe(200);
+    expect(res.json.ok).toBe(true);
+    expect(res.json.demoToken).toBeUndefined();
+  });
+
+  it('SEC-03: rejects privilege escalation to super_admin via inviteStaff or updateStaff', async () => {
+    const inviteRes = await postApi('inviteStaff', {
+      tenantId: 't-afnah',
+      name: 'Rogue Admin',
+      email: 'rogue@afnah.ng',
+      role: 'super_admin',
+    }, { cookie: ownerCookie });
+    expect(inviteRes.status).toBe(400);
+    expect(inviteRes.json.ok).toBe(false);
+
+    const kitchenStaff = db.prepare("SELECT id FROM staff WHERE email = 'kitchen@afnah.ng'").get();
+    const escalateRes = await postApi('updateStaff', {
+      staffId: kitchenStaff.id,
+      patch: { role: 'platform_admin' },
+    }, { cookie: ownerCookie });
+    expect(escalateRes.status).toBe(400);
+    expect(escalateRes.json.ok).toBe(false);
+
+    // authorize must reject any actor with non-null tenantId claiming platform role
+    const tampered = handlers.authorize({ id: 'x', tenantId: 't-afnah', role: 'super_admin' }, 't-mamaput', ['owner']);
+    expect(tampered.ok).toBe(false);
+    expect(tampered.code).toBe('FORBIDDEN');
+  });
+
+  it('SEC-04: blocks cross-tenant IDOR in saveMenuItem and saveRider', async () => {
+    const mamaItem = db.prepare("SELECT id FROM items WHERE tenant_id = 't-mamaput' LIMIT 1").get();
+    const idorItem = await postApi('saveMenuItem', {
+      tenantId: 't-afnah',
+      item: {
+        id: mamaItem.id,
+        categoryId: 'grills',
+        name: 'Hijacked Dish',
+        price: 100,
+      },
+    }, { cookie: ownerCookie });
+    expect(idorItem.status).toBe(404);
+    expect(idorItem.json.ok).toBe(false);
+
+    const mamaRider = db.prepare("SELECT id FROM riders WHERE tenant_id = 't-mamaput' LIMIT 1").get();
+    const idorRider = await postApi('saveRider', {
+      tenantId: 't-afnah',
+      rider: {
+        id: mamaRider.id,
+        name: 'Hijacked Rider',
+        phone: '+234 800 111 2222',
+      },
+    }, { cookie: ownerCookie });
+    expect(idorRider.status).toBe(404);
+    expect(idorRider.json.ok).toBe(false);
+  });
+
+  it('SEC-05: rejects Paystack webhooks without valid HMAC-SHA512 signature and verifies valid ones', async () => {
+    const order = db.prepare("SELECT * FROM orders WHERE tenant_id = 't-afnah' LIMIT 1").get();
+    db.prepare("UPDATE orders SET payment_status = 'unpaid' WHERE id = ?").run(order.id);
+
+    const payload = JSON.stringify({
+      event: 'charge.success',
+      data: {
+        amount: order.total * 100,
+        currency: 'NGN',
+        metadata: { orderToken: order.token, tenantCode: 'AFN' },
+      },
+    });
+
+    // Missing signature -> 401
+    const noSig = await fetch(`${baseUrl}/api/paystack/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+    });
+    expect(noSig.status).toBe(401);
+
+    // Wrong signature -> 401
+    const badSig = await fetch(`${baseUrl}/api/paystack/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-paystack-signature': 'deadbeef' },
+      body: payload,
+    });
+    expect(badSig.status).toBe(401);
+
+    // Valid signature -> 200 and marks paid
+    const validSig = createHmac('sha512', process.env.PAYSTACK_SECRET_KEY).update(payload).digest('hex');
+    const okRes = await fetch(`${baseUrl}/api/paystack/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-paystack-signature': validSig },
+      body: payload,
+    });
+    expect(okRes.status).toBe(200);
+    const updated = db.prepare('SELECT payment_status FROM orders WHERE id = ?').get(order.id);
+    expect(updated.payment_status).toBe('paid');
+  });
+
+  it('SEC-06: enforces CORS allowlist and refuses untrusted cross-origin credentials', async () => {
+    const evil = await fetch(`${baseUrl}/api/getSession`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://attacker.example.com' },
+      body: '{}',
+    });
+    expect(evil.headers.get('access-control-allow-origin')).toBeNull();
+    expect(evil.headers.get('access-control-allow-credentials')).toBeNull();
+
+    const trusted = await fetch(`${baseUrl}/api/getSession`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://rorder.shop' },
+      body: '{}',
+    });
+    expect(trusted.headers.get('access-control-allow-origin')).toBe('https://rorder.shop');
+    expect(trusted.headers.get('access-control-allow-credentials')).toBe('true');
+  });
+
+  it('BE-01 & SEC-07: blocks negative qty, hidden items, unverified cash OTP, and OTP brute force', async () => {
+    const item = handlers.getMenu('t-afnah').items.find((m) => m.modifierGroups.length === 0);
+    const zone = handlers.getTenantBySlug('afnah-dutse').tenant.zones[0];
+
+    const negQty = await postApi('placeOrder', {
+      tenantId: 't-afnah',
+      draft: {
+        lines: [{ itemId: item.id, qty: -2, modifiers: [] }],
+        orderType: 'delivery',
+        zoneId: zone.id,
+        address: '10 Test Road, Dutse',
+        customer: { name: 'Tester', phone: '+234 809 111 2233' },
+        paymentMethod: 'transfer',
+      },
+    });
+    expect(negQty.status).toBe(400);
+    expect(negQty.json.ok).toBe(false);
+
+    const noOtpCash = await postApi('placeOrder', {
+      tenantId: 't-afnah',
+      draft: {
+        lines: [{ itemId: item.id, qty: 1, modifiers: [] }],
+        orderType: 'delivery',
+        zoneId: zone.id,
+        address: '10 Test Road, Dutse',
+        customer: { name: 'Tester', phone: '+234 809 111 9988' },
+        paymentMethod: 'cash',
+      },
+    });
+    expect(noOtpCash.json.code).toBe('OTP_REQUIRED');
+
+    const otpReq = await postApi('requestOtp', { tenantId: 't-afnah', phone: '+234 809 111 9988' });
+    expect(otpReq.json.ok).toBe(true);
+    expect(otpReq.json.demoCode).toBeUndefined();
+
+    for (let i = 0; i < 5; i += 1) {
+      const wrong = await postApi('verifyOtp', { tenantId: 't-afnah', phone: '+234 809 111 9988', code: '000000' });
+      expect(wrong.json.ok).toBe(false);
+    }
+    const locked = await postApi('verifyOtp', { tenantId: 't-afnah', phone: '+234 809 111 9988', code: '123456' });
+    expect(locked.status).toBe(429);
+    expect(locked.json.code).toBe('RATE_LIMITED');
+  });
+
+  it('BE-02 & BE-03: verifies frontend-backend report contract, kitchen role guards, KYC fullName, and /health', async () => {
+    const rep = await postApi('getReport', { tenantId: 't-afnah', from: '2026-10-20', to: '2026-10-26' }, { cookie: ownerCookie });
+    expect(rep.status).toBe(200);
+    expect(rep.json.totals).toBeDefined();
+    expect(Array.isArray(rep.json.byDay)).toBe(true);
+    expect(rep.json.payments.cash).toBeDefined();
+    expect(Array.isArray(rep.json.busiestHours)).toBe(true);
+
+    // Kitchen cannot dispatch ready orders
+    const readyOrder = db.prepare("SELECT id FROM orders WHERE tenant_id = 't-afnah' AND status = 'preparing' LIMIT 1").get();
+    await postApi('transition', { orderId: readyOrder.id, action: 'ready' }, { cookie: kitchenCookie });
+    const kitchenDispatch = await postApi('transition', {
+      orderId: readyOrder.id,
+      action: 'dispatch',
+      ctx: { riderId: 'external' },
+    }, { cookie: kitchenCookie });
+    expect(kitchenDispatch.status).toBe(403);
+
+    // KYC accepts fullName
+    const kycRes = await postApi('submitOwnerKyc', {
+      tenantId: 't-afnah',
+      nin: '12345678909',
+      fullName: 'Babangida Sani',
+    }, { cookie: ownerCookie });
+    expect(kycRes.status).toBe(200);
+    expect(kycRes.json.ok).toBe(true);
+
+    // /health and /events access control
+    const health = await fetch(`${baseUrl}/health`);
+    expect(health.status).toBe(200);
+    expect((await health.json()).status).toBe('healthy');
+
+    const unauthSse = await fetch(`${baseUrl}/events?tenantId=t-afnah`);
+    expect(unauthSse.status).toBe(403);
+
+    const noParamSse = await fetch(`${baseUrl}/events`);
+    expect(noParamSse.status).toBe(400);
+  });
+
+  it('FEATURE: enforces 4-digit delivery handshake PIN when enabled on tenant', async () => {
+    const upd = await postApi('updateTenant', {
+      tenantId: 't-afnah',
+      patch: { requireDeliveryOtp: true },
+    }, { cookie: ownerCookie });
+    expect(upd.status).toBe(200);
+    expect(upd.json.tenant.requireDeliveryOtp).toBe(true);
+
+    const item = handlers.getMenu('t-afnah').items.find((m) => m.modifierGroups.length === 0);
+    const zone = handlers.getTenantBySlug('afnah-dutse').tenant.zones[0];
+    const placed = await postApi('placeOrder', {
+      tenantId: 't-afnah',
+      draft: {
+        lines: [{ itemId: item.id, qty: 1, modifiers: [] }],
+        orderType: 'delivery',
+        zoneId: zone.id,
+        address: '15 Handshake Street, Dutse',
+        customer: { name: 'PIN Customer', phone: '+234 809 333 4455' },
+        paymentMethod: 'transfer',
+      },
+    });
+    expect(placed.json.ok).toBe(true);
+    const ordId = placed.json.order.id;
+    const ordToken = placed.json.order.token;
+
+    await postApi('transition', { orderId: ordId, action: 'accept' }, { cookie: ownerCookie });
+    await postApi('transition', { orderId: ordId, action: 'ready' }, { cookie: ownerCookie });
+    const disp = await postApi('transition', {
+      orderId: ordId,
+      action: 'dispatch',
+      ctx: { riderId: 'external', riderName: 'PIN Rider', riderPhone: '+2348011112222' },
+    }, { cookie: ownerCookie });
+    expect(disp.json.ok).toBe(true);
+
+    const tracked = await postApi('getOrderByToken', { token: ordToken });
+    expect(tracked.json.order.deliveryOtp).toMatch(/^\d{4}$/);
+    const pin = tracked.json.order.deliveryOtp;
+    const riderToken = tracked.json.order.delivery.token;
+
+    const riderJob = await postApi('getRiderJob', { token: riderToken });
+    expect(riderJob.json.job.requireDeliveryOtp).toBe(true);
+    expect(riderJob.json.job.deliveryOtp).toBeUndefined();
+
+    const wrongPin = await postApi('riderAction', { token: riderToken, action: 'delivered', deliveryOtp: '0000' });
+    expect(wrongPin.status).toBe(400);
+    expect(wrongPin.json.code).toBe('INVALID_PIN');
+
+    const rightPin = await postApi('riderAction', { token: riderToken, action: 'delivered', deliveryOtp: pin });
+    expect(rightPin.status).toBe(200);
+    expect(rightPin.json.ok).toBe(true);
+  });
+
+  it('DB-03: anonymizes closed order customer PII older than 180 days', async () => {
+    const oldTs = Date.now() - (185 * 24 * 60 * 60 * 1000);
+    db.prepare(`
+      INSERT INTO orders (
+        id, tenant_id, token, status, order_type, delivery_mode, customer_name, customer_phone, address, landmark,
+        payment_method, payment_status, eta_minutes, subtotal, vat, delivery_fee, total, created_at
+      ) VALUES (
+        'AFN-OLD-PII', 't-afnah', 'tok-old-pii', 'delivered', 'delivery', 'zones', 'Old Customer', '+2348012345678', '99 Secret St', 'Near Gate',
+        'cash', 'paid', 30, 5000, 375, 1000, 6375, ?
+      )
+    `).run(oldTs);
+
+    handlers.cleanupExpiredRecords();
+    const row = db.prepare("SELECT customer_name, customer_phone, address, landmark, total FROM orders WHERE id = 'AFN-OLD-PII'").get();
+    expect(row.customer_name).toBe('Anonymized Customer');
+    expect(row.customer_phone).toBe('0000000000');
+    expect(row.address).toBe('Anonymized');
+    expect(row.landmark).toBeNull();
+    expect(row.total).toBe(6375);
+  });
+});

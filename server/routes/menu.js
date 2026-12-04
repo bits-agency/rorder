@@ -1,0 +1,276 @@
+import { randomBytes } from 'node:crypto';
+import { db, withTransaction } from '../db.js';
+import { realtime } from '../realtime.js';
+import { authorize, fail, isTenantInt, isTenantStr, ok } from './utils.js';
+
+export function getMenu(tenantId) {
+  const items = db.prepare(`
+    SELECT * FROM items
+    WHERE tenant_id = ? AND is_available = 1 AND is_hidden = 0
+    ORDER BY sort ASC
+  `).all(tenantId);
+
+  return ok({
+    items: formatMenuItemsBatch(items),
+  });
+}
+
+export function getMenuAdmin(actor, { tenantId }) {
+  const denied = authorize(actor, tenantId, ['owner', 'manager', 'kitchen', 'platform_admin']);
+  if (denied) return denied;
+
+  const items = db.prepare(`SELECT * FROM items WHERE tenant_id = ? ORDER BY sort ASC`).all(tenantId);
+  return ok({
+    items: formatMenuItemsBatch(items),
+  });
+}
+
+function formatMenuItemsBatch(items) {
+  if (!items || items.length === 0) return [];
+  const itemIds = items.map((m) => m.id);
+  const itemPlaceholders = itemIds.map(() => '?').join(',');
+  const groups = db.prepare(`SELECT * FROM modifier_groups WHERE item_id IN (${itemPlaceholders}) ORDER BY sort ASC`).all(...itemIds);
+
+  const optionsByGroup = new Map();
+  if (groups.length > 0) {
+    const groupIds = groups.map((g) => g.id);
+    const groupPlaceholders = groupIds.map(() => '?').join(',');
+    const options = db.prepare(`SELECT * FROM modifier_options WHERE group_id IN (${groupPlaceholders}) ORDER BY sort ASC`).all(...groupIds);
+    for (const o of options) {
+      const list = optionsByGroup.get(o.group_id) || [];
+      list.push({ name: o.name, price: o.price });
+      optionsByGroup.set(o.group_id, list);
+    }
+  }
+
+  const groupsByItem = new Map();
+  for (const g of groups) {
+    const list = groupsByItem.get(g.item_id) || [];
+    list.push({
+      id: g.id,
+      name: g.name,
+      required: !!g.required,
+      options: optionsByGroup.get(g.id) || [],
+    });
+    groupsByItem.set(g.item_id, list);
+  }
+
+  return items.map((m) => ({
+    id: m.id,
+    tenantId: m.tenant_id,
+    categoryId: m.category_id,
+    name: m.name,
+    description: m.description,
+    price: m.price,
+    prepTime: m.prep_time,
+    prepType: m.prep_type || 'ready_to_serve',
+    image: m.image,
+    tags: JSON.parse(m.tags || '[]'),
+    isAvailable: !!m.is_available,
+    isHidden: !!m.is_hidden,
+    isFeatured: !!m.is_featured,
+    modifierGroups: groupsByItem.get(m.id) || [],
+  }));
+}
+
+function formatMenuItem(m) {
+  return formatMenuItemsBatch(m ? [m] : [])[0];
+}
+
+export function saveMenuItem(actor, { tenantId, item }) {
+  const denied = authorize(actor, tenantId, ['owner', 'manager', 'platform_admin']);
+  if (denied) return denied;
+  if (!item || typeof item !== 'object') return fail('VALIDATION', 'Invalid item payload.');
+  if (!isTenantStr(item.name, 2, 120)) return fail('VALIDATION', 'Dish name must be 2 to 120 characters.', 'name');
+  if (!isTenantInt(item.price, 0, 10_000_000)) return fail('VALIDATION', 'Price must be a whole number in Naira.', 'price');
+
+  const cat = db.prepare('SELECT id FROM categories WHERE id = ? AND tenant_id = ?').get(item.categoryId, tenantId);
+  if (!cat) return fail('VALIDATION', 'Choose a valid category for this restaurant.', 'categoryId');
+
+  const prepType = item.prepType === 'made_to_order' ? 'made_to_order' : 'ready_to_serve';
+
+  const saved = withTransaction(() => {
+    const id = item.id || `m-${randomBytes(6).toString('hex')}`;
+    if (item.id) {
+      const existing = db.prepare('SELECT id, tenant_id FROM items WHERE id = ?').get(id);
+      if (existing && existing.tenant_id !== tenantId) {
+        return fail('NOT_FOUND', 'Menu item not found.');
+      }
+      if (existing) {
+        db.prepare(`
+          UPDATE items
+          SET category_id = ?, name = ?, description = ?, price = ?, prep_time = ?, prep_type = ?, image = ?, is_featured = ?
+          WHERE id = ? AND tenant_id = ?
+        `).run(item.categoryId, item.name.trim(), item.description || '', item.price, item.prepTime || '15 min', prepType, item.image || '', item.isFeatured ? 1 : 0, id, tenantId);
+      } else {
+        const maxSort = db.prepare('SELECT MAX(sort) as maxSort FROM items WHERE tenant_id = ?').get(tenantId).maxSort || 0;
+        db.prepare(`
+          INSERT INTO items (id, tenant_id, category_id, name, description, price, prep_time, prep_type, image, tags, is_available, is_hidden, is_featured, sort)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)
+        `).run(id, tenantId, item.categoryId, item.name.trim(), item.description || '', item.price, item.prepTime || '15 min', prepType, item.image || '', JSON.stringify([]), item.isFeatured ? 1 : 0, maxSort + 1);
+      }
+    } else {
+      const maxSort = db.prepare('SELECT MAX(sort) as maxSort FROM items WHERE tenant_id = ?').get(tenantId).maxSort || 0;
+      db.prepare(`
+        INSERT INTO items (id, tenant_id, category_id, name, description, price, prep_time, prep_type, image, tags, is_available, is_hidden, is_featured, sort)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)
+      `).run(id, tenantId, item.categoryId, item.name.trim(), item.description || '', item.price, item.prepTime || '15 min', prepType, item.image || '', JSON.stringify([]), item.isFeatured ? 1 : 0, maxSort + 1);
+    }
+
+    // Replace modifier groups
+    db.prepare('DELETE FROM modifier_groups WHERE item_id = ?').run(id);
+    if (item.modifierGroups && Array.isArray(item.modifierGroups)) {
+      item.modifierGroups.forEach((g, gi) => {
+        const gid = `${id}_${randomBytes(3).toString('hex')}`;
+        db.prepare('INSERT INTO modifier_groups (id, item_id, name, required, sort) VALUES (?, ?, ?, ?, ?)').run(
+          gid, id, String(g.name || 'Option').trim(), g.required ? 1 : 0, gi
+        );
+        if (g.options && Array.isArray(g.options)) {
+          g.options.forEach((o, oi) => {
+            db.prepare('INSERT INTO modifier_options (id, group_id, name, price, sort) VALUES (?, ?, ?, ?, ?)').run(
+              `${gid}_${oi}`, gid, String(o.name || '').trim(), Math.max(0, Math.round(Number(o.price) || 0)), oi
+            );
+          });
+        }
+      });
+    }
+
+    return ok({ item: formatMenuItem(db.prepare('SELECT * FROM items WHERE id = ? AND tenant_id = ?').get(id, tenantId)) });
+  });
+
+  if (!saved.ok) return saved;
+  realtime.publish(`tenant:${tenantId}`, { event: 'menu.changed', tenantId });
+  return saved;
+}
+
+export function updateMenuItem(actor, { itemId, patch }) {
+  const item = db.prepare('SELECT * FROM items WHERE id = ?').get(itemId);
+  if (!item) return fail('NOT_FOUND', 'Item not found.');
+
+  // Kitchen accounts may only toggle isAvailable
+  const roles = actor.role === 'kitchen' && Object.keys(patch).length === 1 && 'isAvailable' in patch
+    ? ['kitchen', 'manager', 'owner', 'platform_admin']
+    : ['manager', 'owner', 'platform_admin'];
+
+  const denied = authorize(actor, item.tenant_id, roles);
+  if (denied) return denied;
+
+  if ('isAvailable' in patch) {
+    db.prepare('UPDATE items SET is_available = ? WHERE id = ?').run(patch.isAvailable ? 1 : 0, itemId);
+  }
+  if ('isHidden' in patch) {
+    db.prepare('UPDATE items SET is_hidden = ? WHERE id = ?').run(patch.isHidden ? 1 : 0, itemId);
+  }
+
+  realtime.publish(`tenant:${item.tenant_id}`, { event: 'menu.changed', tenantId: item.tenant_id });
+  return ok();
+}
+
+export function deleteMenuItem(actor, { itemId }) {
+  const item = db.prepare('SELECT * FROM items WHERE id = ?').get(itemId);
+  if (!item) return fail('NOT_FOUND', 'Item not found.');
+
+  const denied = authorize(actor, item.tenant_id, ['owner', 'manager', 'platform_admin']);
+  if (denied) return denied;
+
+  db.prepare('DELETE FROM items WHERE id = ?').run(itemId);
+  realtime.publish(`tenant:${item.tenant_id}`, { event: 'menu.changed', tenantId: item.tenant_id });
+  return ok();
+}
+
+export function moveMenuItem(actor, { itemId, direction }) {
+  const item = db.prepare('SELECT * FROM items WHERE id = ?').get(itemId);
+  if (!item) return fail('NOT_FOUND', 'Item not found.');
+
+  const denied = authorize(actor, item.tenant_id, ['owner', 'manager', 'platform_admin']);
+  if (denied) return denied;
+
+  const sameCategory = db.prepare('SELECT id, sort FROM items WHERE tenant_id = ? AND category_id = ? ORDER BY sort ASC').all(item.tenant_id, item.category_id);
+  const idx = sameCategory.findIndex((i) => i.id === itemId);
+  const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+
+  if (targetIdx >= 0 && targetIdx < sameCategory.length) {
+    const other = sameCategory[targetIdx];
+    db.prepare('UPDATE items SET sort = ? WHERE id = ?').run(other.sort, item.id);
+    db.prepare('UPDATE items SET sort = ? WHERE id = ?').run(item.sort, other.id);
+    realtime.publish(`tenant:${item.tenant_id}`, { event: 'menu.changed', tenantId: item.tenant_id });
+  }
+
+  return ok();
+}
+
+export function saveCategory(actor, { tenantId, category }) {
+  const denied = authorize(actor, tenantId, ['owner', 'manager', 'platform_admin']);
+  if (denied) return denied;
+
+  const id = category.id || `c-${randomBytes(4).toString('hex')}`;
+  const maxSort = db.prepare('SELECT MAX(sort) as maxSort FROM categories WHERE tenant_id = ?').get(tenantId).maxSort || 0;
+
+  db.prepare(`
+    INSERT INTO categories (id, tenant_id, name, sort)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(tenant_id, id) DO UPDATE SET name = excluded.name
+  `).run(id, tenantId, category.name, maxSort + 1);
+
+  realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
+  return ok();
+}
+
+export function addCategory(actor, { tenantId, name }) {
+  const denied = authorize(actor, tenantId, ['owner', 'manager', 'platform_admin']);
+  if (denied) return denied;
+  if (!name || name.trim().length < 2) return fail('VALIDATION', 'Category name must be at least 2 characters.', 'name');
+
+  const exists = db.prepare('SELECT id FROM categories WHERE tenant_id = ? AND lower(name) = lower(?)').get(tenantId, name.trim());
+  if (exists) return fail('VALIDATION', 'That category already exists.', 'name');
+
+  const maxSort = db.prepare('SELECT MAX(sort) as maxSort FROM categories WHERE tenant_id = ?').get(tenantId).maxSort || 0;
+  const id = `c-${randomBytes(4).toString('hex')}`;
+
+  db.prepare('INSERT INTO categories (id, tenant_id, name, sort) VALUES (?, ?, ?, ?)').run(id, tenantId, name.trim(), maxSort + 1);
+  realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
+  return ok({ category: { id, name: name.trim() } });
+}
+
+export function renameCategory(actor, { tenantId, categoryId, name }) {
+  const denied = authorize(actor, tenantId, ['owner', 'manager', 'platform_admin']);
+  if (denied) return denied;
+  if (!name || name.trim().length < 2) return fail('VALIDATION', 'Category name must be at least 2 characters.', 'name');
+
+  const dup = db.prepare('SELECT id FROM categories WHERE tenant_id = ? AND lower(name) = lower(?) AND id != ?').get(tenantId, name.trim(), categoryId);
+  if (dup) return fail('VALIDATION', 'That category already exists.', 'name');
+
+  db.prepare('UPDATE categories SET name = ? WHERE id = ? AND tenant_id = ?').run(name.trim(), categoryId, tenantId);
+  realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
+  return ok();
+}
+
+export function deleteCategory(actor, { tenantId, categoryId }) {
+  const denied = authorize(actor, tenantId, ['owner', 'manager', 'platform_admin']);
+  if (denied) return denied;
+
+  const inUse = db.prepare('SELECT id FROM items WHERE tenant_id = ? AND category_id = ? LIMIT 1').get(tenantId, categoryId);
+  if (inUse) return fail('CONFLICT', 'Move or delete the items in this category first.');
+
+  db.prepare('DELETE FROM categories WHERE id = ? AND tenant_id = ?').run(categoryId, tenantId);
+  realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
+  return ok();
+}
+
+export function moveCategory(actor, { tenantId, categoryId, direction }) {
+  const denied = authorize(actor, tenantId, ['owner', 'manager', 'platform_admin']);
+  if (denied) return denied;
+
+  const cats = db.prepare('SELECT id, sort FROM categories WHERE tenant_id = ? ORDER BY sort ASC, rowid ASC').all(tenantId);
+  const idx = cats.findIndex((c) => c.id === categoryId);
+  const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (idx < 0 || targetIdx < 0 || targetIdx >= cats.length) return ok();
+
+  const current = cats[idx];
+  const other = cats[targetIdx];
+  db.prepare('UPDATE categories SET sort = ? WHERE tenant_id = ? AND id = ?').run(other.sort || targetIdx, tenantId, current.id);
+  db.prepare('UPDATE categories SET sort = ? WHERE tenant_id = ? AND id = ?').run(current.sort || idx, tenantId, other.id);
+  realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
+  return ok();
+}
+
