@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import { Copy } from 'lucide-react';
 import Modal from '../../components/Modal';
 import { useFeedback } from '../../components/feedback';
 import { Skeleton } from '../../components/PageLoader';
 import { ErrorState } from '../../components/QueryState';
+import { getPlan, isStaffLimitReached } from '../../data/plans';
 import { useMutation, useQuery, useSession } from '../../api/react';
 
 const ROLE_HELP = {
@@ -25,6 +26,9 @@ export default function TeamPage() {
   const [secret, setSecret] = useState(null); // { name, email, tempPassword }
 
   const team = query.data?.team ?? [];
+  const activeCount = team.filter((m) => m.active).length;
+  const plan = getPlan(tenant.plan);
+  const atStaffCap = isStaffLimitReached(tenant.plan, activeCount);
 
   const deactivate = async (m) => {
     const yes = await confirm({ title: `Deactivate ${m.name}?`, body: 'They are signed out immediately and cannot sign in again until you reactivate them.', confirmLabel: 'Deactivate', danger: true });
@@ -45,8 +49,17 @@ export default function TeamPage() {
     <>
       <section className="card">
         <div className="section-head">
-          <div><h2>Your team</h2><span className="tiny">People who can sign in to {tenant.name}</span></div>
-          <button className="btn btn-primary btn-sm" onClick={() => setInvite(true)}>Add team member</button>
+          <div>
+            <h2>Your team</h2>
+            <span className="tiny">
+              {activeCount} / {Number.isFinite(plan.staffCap) ? plan.staffCap : 'Unlimited'} active seats on {plan.name} plan
+            </span>
+          </div>
+          {atStaffCap ? (
+            <Link to="../billing" className="btn btn-outline btn-sm">Upgrade for more seats</Link>
+          ) : (
+            <button className="btn btn-primary btn-sm" onClick={() => setInvite(true)}>Add team member</button>
+          )}
         </div>
         {query.loading ? (
           <div style={{ display: 'grid', gap: 8 }} aria-busy="true">{Array.from({ length: 3 }, (_, i) => <Skeleton key={i} height={48} radius={12} />)}</div>

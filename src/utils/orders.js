@@ -2,6 +2,7 @@
 // must enforce the same table; the UI only uses it to decide which buttons to show.
 
 export const STATUS_LABELS = {
+  awaiting_payment: 'Awaiting payment',
   placed: 'New order',
   preparing: 'Preparing',
   ready: 'Ready',
@@ -35,7 +36,7 @@ export const ACTIONS = {
   deliver: { from: ['out_for_delivery'], to: 'delivered', roles: [...MANAGERS, 'rider'], orderType: 'delivery', note: 'Delivered to customer' },
   cancel: { from: ['placed', 'preparing', 'ready', 'out_for_delivery'], to: 'cancelled', roles: MANAGERS },
   decline: { from: ['placed'], to: 'cancelled', roles: STAFF },
-  cancel_by_customer: { from: ['placed'], to: 'cancelled', roles: ['customer'], note: 'Cancelled by customer' },
+  cancel_by_customer: { from: ['awaiting_payment', 'placed'], to: 'cancelled', roles: ['customer'], note: 'Cancelled by customer' },
   expire: { from: ['placed'], to: 'expired', roles: ['system'], note: 'Not accepted in time' },
 };
 

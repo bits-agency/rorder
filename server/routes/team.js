@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { db, withTransaction } from '../db.js';
 import { PHONE_PATTERN, samePhone } from '../../src/utils/pricing.js';
-import { authorize, fail, hashPassword, isTenantStr, ok, STAFF_ASSIGNABLE_ROLES } from './utils.js';
+import { getPlan, isStaffLimitReached } from '../../src/data/plans.js';
+import { authorize, fail, hashPassword, isTenantStr, normalizePlanId, ok, STAFF_ASSIGNABLE_ROLES } from './utils.js';
 
 export function listTeam(actor, { tenantId }) {
   const denied = authorize(actor, tenantId, ['owner', 'platform_admin']);
@@ -23,6 +24,19 @@ export function inviteStaff(actor, { tenantId, name, email, role, password }) {
   }
   if (!STAFF_ASSIGNABLE_ROLES.includes(role)) {
     return fail('VALIDATION', 'Choose a valid restaurant role.', 'role');
+  }
+
+  const tenant = db.prepare('SELECT plan FROM tenants WHERE id = ?').get(tenantId);
+  if (!tenant) return fail('NOT_FOUND', 'Restaurant not found.');
+  const activeCount = db.prepare('SELECT count(*) as c FROM staff WHERE tenant_id = ? AND active = 1').get(tenantId).c;
+  const planId = normalizePlanId(tenant.plan);
+  if (isStaffLimitReached(planId, activeCount)) {
+    const plan = getPlan(planId);
+    return fail(
+      'PLAN_LIMIT',
+      `Your ${plan.name} plan includes up to ${plan.staffCap} active team member${plan.staffCap === 1 ? '' : 's'}. Upgrade your plan to invite more staff.`,
+      'plan'
+    );
   }
 
   const exists = db.prepare('SELECT id FROM staff WHERE lower(email) = ?').get(cleanEmail);
@@ -63,6 +77,19 @@ export function setStaffActive(actor, { staffId, active }) {
   if (!active && target.role === 'owner') {
     const ownerCount = db.prepare("SELECT count(*) as c FROM staff WHERE tenant_id = ? AND role = 'owner' AND active = 1").get(target.tenant_id).c;
     if (ownerCount <= 1) return fail('CONFLICT', 'A restaurant needs at least one active owner.');
+  }
+  if (active && !target.active) {
+    const tenant = db.prepare('SELECT plan FROM tenants WHERE id = ?').get(target.tenant_id);
+    const activeCount = db.prepare('SELECT count(*) as c FROM staff WHERE tenant_id = ? AND active = 1').get(target.tenant_id).c;
+    const planId = normalizePlanId(tenant?.plan);
+    if (isStaffLimitReached(planId, activeCount)) {
+      const plan = getPlan(planId);
+      return fail(
+        'PLAN_LIMIT',
+        `Your ${plan.name} plan allows up to ${plan.staffCap} active team member${plan.staffCap === 1 ? '' : 's'}. Upgrade your plan to reactivate this account.`,
+        'plan'
+      );
+    }
   }
   withTransaction(() => {
     db.prepare('UPDATE staff SET active = ? WHERE id = ? AND tenant_id = ?').run(active ? 1 : 0, staffId, target.tenant_id);

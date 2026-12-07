@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAppServer } from './index.js';
 import { seedDatabase } from './seed.js';
@@ -318,5 +318,160 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
     expect(row.address).toBe('Anonymized');
     expect(row.landmark).toBeNull();
     expect(row.total).toBe(6375);
+  });
+
+  it('ARCH/PAY: card orders start in awaiting_payment, transition on verified webhook, and block reference replay', async () => {
+    const item = handlers.getMenu('t-afnah').items.find((m) => m.modifierGroups.length === 0);
+    const cardDraft = {
+      lines: [{ itemId: item.id, qty: 1, modifiers: [] }],
+      orderType: 'pickup',
+      customer: { name: 'Card Customer', phone: '+234 809 444 5566' },
+      paymentMethod: 'card',
+    };
+
+    const placed1 = await postApi('placeOrder', { tenantId: 't-afnah', draft: cardDraft });
+    expect(placed1.status).toBe(200);
+    expect(placed1.json.order.status).toBe('awaiting_payment');
+    const order1 = placed1.json.order;
+
+    // Hidden from restaurant queue until paid
+    const beforePayList = await postApi('listOrders', { tenantId: 't-afnah' }, { cookie: ownerCookie });
+    expect(beforePayList.json.orders.some((o) => o.id === order1.id)).toBe(false);
+
+    // Webhook verifies payment and promotes awaiting_payment -> placed
+    const sharedRef = 'pstk_ref_unique_001';
+    const webhookBody = JSON.stringify({
+      event: 'charge.success',
+      data: {
+        reference: sharedRef,
+        amount: Math.round(order1.total * 100),
+        currency: 'NGN',
+        metadata: { orderToken: order1.token },
+      },
+    });
+    const sig = createHmac('sha512', process.env.PAYSTACK_SECRET_KEY).update(webhookBody).digest('hex');
+    const hookRes = await fetch(`${baseUrl}/api/paystack/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-paystack-signature': sig },
+      body: webhookBody,
+    });
+    expect(hookRes.status).toBe(200);
+
+    const tracked1 = await postApi('getOrderByToken', { token: order1.token });
+    expect(tracked1.json.order.status).toBe('placed');
+    expect(tracked1.json.order.payment.status).toBe('paid');
+
+    const afterPayList = await postApi('listOrders', { tenantId: 't-afnah' }, { cookie: ownerCookie });
+    expect(afterPayList.json.orders.some((o) => o.id === order1.id)).toBe(true);
+
+    // Replay with the same reference against a second card order must not pay order 2
+    const placed2 = await postApi('placeOrder', { tenantId: 't-afnah', draft: cardDraft });
+    expect(placed2.status).toBe(200);
+    const order2 = placed2.json.order;
+
+    const replayBody = JSON.stringify({
+      event: 'charge.success',
+      data: {
+        reference: sharedRef,
+        amount: Math.round(order2.total * 100),
+        currency: 'NGN',
+        metadata: { orderToken: order2.token },
+      },
+    });
+    const replaySig = createHmac('sha512', process.env.PAYSTACK_SECRET_KEY).update(replayBody).digest('hex');
+    await fetch(`${baseUrl}/api/paystack/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-paystack-signature': replaySig },
+      body: replayBody,
+    });
+
+    const tracked2 = await postApi('getOrderByToken', { token: order2.token });
+    expect(tracked2.json.order.status).toBe('awaiting_payment');
+    expect(tracked2.json.order.payment.status).toBe('unpaid');
+  });
+
+  it('SEC-03/SEC-04: hashes session tokens at rest, rejects arbitrary .onrender.com origins, and scopes KYC approval', async () => {
+    const rawCookieToken = ownerCookie.split('=')[1];
+    expect(db.prepare('SELECT token FROM sessions WHERE token = ?').get(rawCookieToken)).toBeUndefined();
+    const hashed = createHash('sha256').update(rawCookieToken).digest('hex');
+    expect(db.prepare('SELECT token FROM sessions WHERE token = ?').get(hashed)?.token).toBe(hashed);
+
+    const evilCorsPreflight = await fetch(`${baseUrl}/api/getSession`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://attacker.onrender.com' },
+    });
+    expect(evilCorsPreflight.status).toBe(403);
+    expect(evilCorsPreflight.headers.get('access-control-allow-origin')).toBeNull();
+
+    const evilCorsPost = await fetch(`${baseUrl}/api/getSession`, {
+      method: 'POST',
+      headers: { Origin: 'https://attacker.onrender.com', 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    expect(evilCorsPost.headers.get('access-control-allow-origin')).toBeNull();
+    expect(evilCorsPost.headers.get('content-security-policy')).toContain("default-src 'self'");
+
+    // support_agent cannot approve/reject tenant KYC
+    db.prepare(`
+      INSERT OR REPLACE INTO staff (id, tenant_id, name, email, password, role, active, created_at)
+      VALUES ('s-support-test', NULL, 'Support Agent', 'support-test@rorder.ng', ?, 'support_agent', 1, ?)
+    `).run(handlers.hashPassword('support-pass-123'), Date.now());
+    const supportLogin = await postApi('login', { email: 'support-test@rorder.ng', password: 'support-pass-123' });
+    const supportCookie = supportLogin.headers.get('set-cookie')?.split(';')[0] || '';
+    const kycAttempt = await postApi('reviewTenantKyc', { tenantId: 't-afnah', status: 'verified' }, { cookie: supportCookie });
+    expect(kycAttempt.status).toBe(403);
+    expect(kycAttempt.json.code).toBe('FORBIDDEN');
+  });
+
+  it('BE-02/DB-01/QA-01: enforces plan staffCap, validates remitRiderCash, aggregates reports, and serves SSE/uploads', async () => {
+    const origPlan = db.prepare("SELECT plan FROM tenants WHERE id = 't-afnah'").get().plan;
+    try {
+      db.prepare("UPDATE tenants SET plan = 'free' WHERE id = 't-afnah'").run();
+      const capRes = await postApi('inviteStaff', {
+        tenantId: 't-afnah',
+        name: 'Extra Staff',
+        email: 'extra-cap@afnah.ng',
+        role: 'kitchen',
+      }, { cookie: ownerCookie });
+      expect(capRes.status).toBe(400);
+      expect(capRes.json.code).toBe('PLAN_LIMIT');
+    } finally {
+      db.prepare("UPDATE tenants SET plan = ? WHERE id = 't-afnah'").run(origPlan);
+    }
+
+    const riders = db.prepare("SELECT id FROM riders WHERE tenant_id = 't-afnah'").all();
+    if (riders.length > 0) {
+      const badRemit = await postApi('remitRiderCash', {
+        tenantId: 't-afnah',
+        riderId: riders[0].id,
+        orderIds: ['NON-EXISTENT-ORDER'],
+      }, { cookie: ownerCookie });
+      expect(badRemit.status).toBe(409);
+      expect(badRemit.json.code).toBe('CONFLICT');
+    }
+
+    const rep = await postApi('getReport', { tenantId: 't-afnah', days: 7 }, { cookie: ownerCookie });
+    expect(rep.status).toBe(200);
+    expect(rep.json.ok).toBe(true);
+    expect(rep.json.totals).toBeDefined();
+    expect(rep.json.busiestHours).toHaveLength(24);
+
+    // /api/upload -> /uploads/* round-trip
+    const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const upRes = await postApi('upload', { dataUrl: tinyPng }, { cookie: ownerCookie });
+    expect(upRes.status).toBe(200);
+    expect(upRes.json.url).toMatch(/^\/uploads\//);
+    const imgFetch = await fetch(`${baseUrl}${upRes.json.url}`);
+    expect(imgFetch.status).toBe(200);
+
+    // Authenticated SSE stream returns 200 text/event-stream
+    const sseAbort = new AbortController();
+    const sseRes = await fetch(`${baseUrl}/events?tenantId=t-afnah`, {
+      headers: { cookie: ownerCookie },
+      signal: sseAbort.signal,
+    });
+    expect(sseRes.status).toBe(200);
+    expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
+    sseAbort.abort();
   });
 });

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { db, withTransaction } from '../db.js';
 import { realtime } from '../realtime.js';
 import { sendWelcomeEmail, sendTestEmail as sendTestEmailService, listEmailLogs as listEmailLogsService } from '../email.js';
-import { PHONE_PATTERN } from '../../src/utils/pricing.js';
+import { PHONE_PATTERN, phoneDigits } from '../../src/utils/pricing.js';
 import { canBillRole, DAY_MS, fail, hashPassword, hitRateLimit, isPlatformActor, isSuperAdminRole, isTenantStr, normalizePlanId, ok, PLATFORM_ROLES } from './utils.js';
 
 export function listTenantStats(actor) {

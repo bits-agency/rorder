@@ -418,6 +418,15 @@ const MIGRATIONS = [
       addColumnIfMissing('tenants', 'paystack_transfer_enabled', 'INTEGER NOT NULL DEFAULT 0');
     },
   },
+  {
+    id: 4,
+    name: 'payment_reference_and_invoice_uniqueness',
+    up: () => {
+      addColumnIfMissing('orders', 'payment_reference', 'TEXT');
+      db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_payment_ref ON orders(payment_reference) WHERE payment_reference IS NOT NULL;');
+      db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_reference ON tenant_invoices(reference);');
+    },
+  },
 ];
 
 for (const m of MIGRATIONS) {

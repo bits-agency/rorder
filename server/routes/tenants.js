@@ -5,7 +5,7 @@ import { verifyOwnerNin } from '../kyc.js';
 import { PHONE_PATTERN } from '../../src/utils/pricing.js';
 import { validateSchedule } from '../../src/utils/hours.js';
 import { isHexColor } from '../../src/utils/color.js';
-import { authorize, fail, isTenantImg, isTenantInt, isTenantStr, ok } from './utils.js';
+import { authorize, canBillRole, fail, isPlatformActor, isTenantImg, isTenantInt, isTenantStr, ok } from './utils.js';
 
 export const DEFAULT_WEEKLY_HOURS = {
   sun: { open: '09:00', close: '22:00', closed: false },
@@ -423,7 +423,9 @@ export async function submitOwnerKyc(actor, { tenantId, nin, ownerName, fullName
 }
 
 export function reviewTenantKyc(actor, { tenantId, status, rejectionReason }) {
-  if (!isPlatformActor(actor)) return fail('FORBIDDEN', 'Compliance / Platform staff only.');
+  if (!isPlatformActor(actor) || !canBillRole(actor.role)) {
+    return fail('FORBIDDEN', 'Compliance / Platform billing staff only.');
+  }
   if (!['verified', 'rejected'].includes(status)) return fail('VALIDATION', 'Invalid review status.');
 
   const kyc = db.prepare('SELECT tenant_id FROM tenant_kyc WHERE tenant_id = ?').get(tenantId);
