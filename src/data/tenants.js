@@ -34,6 +34,7 @@ const RAW_TENANTS = [
     minOrder: 3000,
     etaDelivery: 30,
     etaPickup: 15,
+    plan: 'enterprise',
     riders: [
       { id: 'r-afn-1', name: 'Musa Ibrahim', phone: '+234 802 334 9911', active: true },
       { id: 'r-afn-2', name: 'Sani Abubakar', phone: '+234 803 000 1002', active: true },
