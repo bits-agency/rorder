@@ -7,7 +7,7 @@ import { realtime } from './realtime.js';
 import * as handlers from './handlers.js';
 import { verifyPaystackWebhook } from './paystack.js';
 import { getUploadsDir, uploadImage } from './cloudinary.js';
-import { db } from './db.js';
+import { db, withTransaction } from './db.js';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const distDir = resolve(__dirname, '..', 'dist');
@@ -92,7 +92,7 @@ function isOriginAllowed(origin, reqHost) {
       host.endsWith('.localhost') ||
       host === 'rorder.shop' || host.endsWith('.rorder.shop') ||
       host === 'rorder.ng' || host.endsWith('.rorder.ng') ||
-      host.endsWith('.onrender.com')
+      (process.env.RENDER_EXTERNAL_HOSTNAME && host === process.env.RENDER_EXTERNAL_HOSTNAME.toLowerCase())
     ) {
       return true;
     }
@@ -109,6 +109,10 @@ function applySecurityHeaders(res) {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' https://js.paystack.co; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https: blob:; connect-src 'self' https://api.paystack.co https:; frame-src https://checkout.paystack.com https://standard.paystack.co; base-uri 'self'; frame-ancestors 'none'"
+  );
   if (process.env.NODE_ENV === 'production') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
@@ -186,7 +190,13 @@ export function createAppServer() {
       return;
     }
 
-    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    let url;
+    try {
+      url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    } catch {
+      res.writeHead(400).end('Bad Request');
+      return;
+    }
     const cookies = parseCookies(req);
     const authHeader = req.headers.authorization;
     const sessionToken = (authHeader && authHeader.startsWith('Bearer '))
@@ -281,18 +291,37 @@ export function createAppServer() {
 
         if (payload.event === 'charge.success') {
           const orderToken = payload.data?.metadata?.orderToken;
+          const ref = payload.data?.reference ? String(payload.data.reference).slice(0, 120) : null;
           if (orderToken) {
-            const o = db.prepare('SELECT * FROM orders WHERE token = ?').get(orderToken);
-            if (o && o.payment_status !== 'paid') {
+            const updatedOrder = withTransaction(() => {
+              const o = db.prepare('SELECT * FROM orders WHERE token = ?').get(orderToken);
+              if (!o || o.payment_status === 'paid') return null;
+              if (ref) {
+                const usedBy = db.prepare('SELECT id FROM orders WHERE payment_reference = ? AND id != ?').get(ref, o.id);
+                if (usedBy) return null;
+              }
               const paidKobo = Number(payload.data.amount || 0);
               const expectedKobo = Math.round(Number(o.total) * 100);
               const currency = String(payload.data.currency || 'NGN').toUpperCase();
-              if (currency === 'NGN' && paidKobo >= expectedKobo) {
-                db.prepare("UPDATE orders SET payment_status = 'paid' WHERE id = ? AND payment_status != 'paid'").run(o.id);
-                db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'event', ?, 'Payment verified via Paystack', 'paystack', ?)").run(o.id, o.status, Date.now());
-                realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
-                realtime.publish(`order:${o.token}`, { event: 'order.changed', orderId: o.id, token: o.token });
+              if (currency !== 'NGN' || paidKobo < expectedKobo) return null;
+
+              const now = Date.now();
+              const promoted = o.status === 'awaiting_payment';
+              const nextStatus = promoted ? 'placed' : o.status;
+              const info = db.prepare(
+                "UPDATE orders SET payment_status = 'paid', status = ?, created_at = ?, payment_reference = COALESCE(?, payment_reference) WHERE id = ? AND payment_status != 'paid'"
+              ).run(nextStatus, promoted ? now : o.created_at, ref, o.id);
+              if (info.changes === 0) return null;
+
+              if (promoted) {
+                db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'status', 'placed', 'Order placed', 'customer', ?)").run(o.id, now);
               }
+              db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'event', ?, 'Payment verified via Paystack', 'paystack', ?)").run(o.id, nextStatus, now);
+              return o;
+            });
+            if (updatedOrder) {
+              realtime.publish(`tenant:${updatedOrder.tenant_id}`, { event: 'orders.changed', tenantId: updatedOrder.tenant_id });
+              realtime.publish(`order:${updatedOrder.token}`, { event: 'order.changed', orderId: updatedOrder.id, token: updatedOrder.token });
             }
           }
         }
@@ -414,7 +443,13 @@ export function createAppServer() {
         else if (action === 'submitOwnerKyc') result = handlers.submitOwnerKyc(actor, args);
         else if (action === 'reviewTenantKyc') result = handlers.reviewTenantKyc(actor, args);
         else if (action === 'checkPhone') result = handlers.checkPhone(args);
-        else if (action === 'isPhoneVerified') result = { ok: true, verified: handlers.isPhoneVerified(args.tenantId, args.phone) };
+        else if (action === 'isPhoneVerified') {
+          if (!args?.tenantId || !args?.phone) {
+            result = { ok: false, code: 'VALIDATION', error: 'tenantId and phone are required.' };
+          } else {
+            result = { ok: true, verified: handlers.isPhoneVerified(args.tenantId, args.phone) };
+          }
+        }
         else if (action === 'requestOtp') result = handlers.requestOtp(args);
         else if (action === 'verifyOtp') result = handlers.verifyOtp(args);
         else {

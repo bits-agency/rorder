@@ -285,7 +285,7 @@ export default function Tracker() {
         ) : (
           <>
             <span className="chip chip-brand" style={{ justifySelf: 'start' }}><span className="live-dot" aria-hidden="true" /> Live</span>
-            <h2>{order.status === 'placed' ? 'Waiting for the restaurant' : STATUS_LABELS[order.status]}</h2>
+            <h2>{order.status === 'awaiting_payment' ? 'Waiting for payment confirmation' : order.status === 'placed' ? 'Waiting for the restaurant' : STATUS_LABELS[order.status]}</h2>
             <p className="muted">{order.orderType === 'delivery' ? 'Estimated arrival' : 'Ready for pickup'} around <b>{arrival}</b></p>
             {order.delivery && order.status === 'out_for_delivery' && (
               <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
@@ -305,7 +305,7 @@ export default function Tracker() {
         )}
         {error && <p className="error-text" role="alert">{error}</p>}
         <div className="row-wrap" style={{ marginTop: 8 }}>
-          {order.status === 'placed' && (
+          {(order.status === 'awaiting_payment' || order.status === 'placed') && (
             <button className="btn btn-danger btn-sm" disabled={cancelling} onClick={askCancel}><XCircle size={14} /> {cancelling ? 'Cancelling…' : 'Cancel order'}</button>
           )}
           {(ended || complete) && (

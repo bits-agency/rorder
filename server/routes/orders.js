@@ -87,7 +87,7 @@ export function placeOrder({ tenantId, draft, idempotencyKey = null }) {
       return fail('VALIDATION', 'Your cart is empty.');
     }
 
-    const countRow = db.prepare('SELECT count(*) as count FROM orders WHERE tenant_id = ?').get(tenantId);
+    const countRow = db.prepare("SELECT count(*) as count FROM orders WHERE tenant_id = ? AND status != 'awaiting_payment'").get(tenantId);
     const planId = normalizePlanId(tenant.plan);
     const planCap = getPlan(planId).orderCap;
     if (Number.isFinite(planCap) && countRow.count >= planCap) {
@@ -167,18 +167,20 @@ export function placeOrder({ tenantId, draft, idempotencyKey = null }) {
     const paymentNote = draft?.paymentNote ? String(draft.paymentNote).slice(0, 120) : null;
     const orderNote = String(draft?.note ?? resolvedItems.map((l) => l.note).filter(Boolean).join('; ')).slice(0, 300);
 
+    const initialStatus = paymentMethod === 'card' ? 'awaiting_payment' : 'placed';
+
     db.prepare(`
       INSERT INTO orders (
         id, tenant_id, token, status, order_type, delivery_mode, customer_name, customer_phone, address, landmark,
         zone_id, zone_name, payment_method, payment_status, payment_note, eta_minutes, subtotal, vat,
         delivery_fee, total, note, created_at
       ) VALUES (
-        ?, ?, ?, 'placed', ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
         ?, ?, ?, 'unpaid', ?, ?, ?, ?,
         ?, ?, ?, ?
       )
     `).run(
-      orderId, tenantId, token, orderType, tenantDeliveryMode, customerName, customerPhone,
+      orderId, tenantId, token, initialStatus, orderType, tenantDeliveryMode, customerName, customerPhone,
       address, landmark, zoneId, zoneName,
       paymentMethod, paymentNote, etaMinutes, totals.subtotal, totals.vat,
       totals.deliveryFee, totals.total, orderNote, now
@@ -197,8 +199,8 @@ export function placeOrder({ tenantId, draft, idempotencyKey = null }) {
 
     db.prepare(`
       INSERT INTO order_events (order_id, kind, status, note, by, at)
-      VALUES (?, 'status', 'placed', 'Order placed', 'customer', ?)
-    `).run(orderId, now);
+      VALUES (?, 'status', ?, ?, 'customer', ?)
+    `).run(orderId, initialStatus, initialStatus === 'awaiting_payment' ? 'Awaiting online payment' : 'Order placed', now);
 
     if (idempotencyKey) {
       db.prepare('INSERT OR IGNORE INTO idempotency_keys (tenant_id, key, order_id, created_at) VALUES (?, ?, ?, ?)').run(
@@ -215,7 +217,9 @@ export function placeOrder({ tenantId, draft, idempotencyKey = null }) {
       };
     }
 
-    realtime.publish(`tenant:${tenantId}`, { event: 'orders.changed', tenantId });
+    if (initialStatus !== 'awaiting_payment') {
+      realtime.publish(`tenant:${tenantId}`, { event: 'orders.changed', tenantId });
+    }
     realtime.publish(`order:${token}`, { event: 'order.changed', orderId, token });
 
     return ok({ order });
@@ -249,6 +253,8 @@ export function getOrdersByTokens(tokens) {
 export function lookupOrder({ tenantId, code, last4, clientIp = 'global' }) {
   const rl = hitRateLimit('lookup', `${tenantId}:${clientIp}`, 10, 10 * 60 * 1000);
   if (rl.limited) return fail('RATE_LIMITED', 'Too many lookups. Please wait a few minutes.');
+  const rlGlobal = hitRateLimit('lookup-tenant', tenantId, 30, 10 * 60 * 1000);
+  if (rlGlobal.limited) return fail('RATE_LIMITED', 'Too many lookups. Please wait a few minutes.');
 
   const digits = String(last4 ?? '').replace(/\D/g, '');
   if (digits.length !== 4) {
@@ -266,12 +272,12 @@ export function cancelByCustomer(token) {
   return withTransaction(() => {
     const o = db.prepare('SELECT * FROM orders WHERE token = ?').get(token);
     if (!o) return fail('NOT_FOUND', 'Order not found.');
-    if (o.status !== 'placed') {
+    if (!['placed', 'awaiting_payment'].includes(o.status)) {
       return fail('CONFLICT', 'The restaurant has already begun preparing this order and it can no longer be cancelled online.');
     }
 
     const now = Date.now();
-    const res = db.prepare("UPDATE orders SET status = 'cancelled' WHERE id = ? AND status = 'placed'").run(o.id);
+    const res = db.prepare("UPDATE orders SET status = 'cancelled' WHERE id = ? AND status IN ('placed', 'awaiting_payment')").run(o.id);
     if (!res.changes) {
       return fail('CONFLICT', 'The restaurant has already begun preparing this order and it can no longer be cancelled online.');
     }
@@ -317,8 +323,8 @@ export function listOrders(actor, { tenantId, limit = 200, before } = {}) {
 
   const safeLimit = Math.min(500, Math.max(1, Number(limit) || 200));
   const rows = before
-    ? db.prepare('SELECT * FROM orders WHERE tenant_id = ? AND created_at < ? ORDER BY created_at DESC LIMIT ?').all(tenantId, Number(before), safeLimit)
-    : db.prepare('SELECT * FROM orders WHERE tenant_id = ? ORDER BY created_at DESC LIMIT ?').all(tenantId, safeLimit);
+    ? db.prepare("SELECT * FROM orders WHERE tenant_id = ? AND status != 'awaiting_payment' AND created_at < ? ORDER BY created_at DESC LIMIT ?").all(tenantId, Number(before), safeLimit)
+    : db.prepare("SELECT * FROM orders WHERE tenant_id = ? AND status != 'awaiting_payment' ORDER BY created_at DESC LIMIT ?").all(tenantId, safeLimit);
 
   return ok({ orders: formatOrdersBatch(rows) });
 }
@@ -413,30 +419,36 @@ export function transition(actor, { orderId, action, ctx = {} }) {
 }
 
 export function resolveTransfer(actor, { orderId, received }) {
-  const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
-  if (!o) return fail('NOT_FOUND', 'Order not found.');
+  return withTransaction(() => {
+    const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+    if (!o) return fail('NOT_FOUND', 'Order not found.');
 
-  const denied = authorize(actor, o.tenant_id, ['owner', 'manager', 'platform_admin']);
-  if (denied) return denied;
+    const denied = authorize(actor, o.tenant_id, ['owner', 'manager', 'platform_admin']);
+    if (denied) return denied;
 
-  const now = Date.now();
-  if (received) {
-    db.prepare("UPDATE orders SET payment_status = 'paid' WHERE id = ?").run(o.id);
-    db.prepare(`
-      INSERT INTO order_events (order_id, kind, status, note, by, at)
-      VALUES (?, 'event', ?, ?, ?, ?)
-    `).run(o.id, o.status, `Payment confirmed by ${actor.name}`, actor.name, now);
-  } else {
-    db.prepare("UPDATE orders SET payment_status = 'unpaid', payment_note = 'Transfer not found in the restaurant account. Please check and try again.' WHERE id = ?").run(o.id);
-    db.prepare(`
-      INSERT INTO order_events (order_id, kind, status, note, by, at)
-      VALUES (?, 'event', ?, 'Transfer not found in the restaurant account', ?, ?)
-    `).run(o.id, o.status, actor.name, now);
-  }
+    if (o.payment_method !== 'transfer' || o.payment_status === 'paid') {
+      return fail('CONFLICT', 'Nothing to confirm for this order.');
+    }
 
-  realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
-  realtime.publish(`order:${o.token}`, { event: 'order.changed', orderId: o.id, token: o.token });
-  return ok();
+    const now = Date.now();
+    if (received) {
+      db.prepare("UPDATE orders SET payment_status = 'paid' WHERE id = ? AND payment_status != 'paid'").run(o.id);
+      db.prepare(`
+        INSERT INTO order_events (order_id, kind, status, note, by, at)
+        VALUES (?, 'event', ?, ?, ?, ?)
+      `).run(o.id, o.status, `Payment confirmed by ${actor.name}`, actor.name, now);
+    } else {
+      db.prepare("UPDATE orders SET payment_status = 'unpaid', payment_note = 'Transfer not found in the restaurant account. Please check and try again.' WHERE id = ? AND payment_status != 'paid'").run(o.id);
+      db.prepare(`
+        INSERT INTO order_events (order_id, kind, status, note, by, at)
+        VALUES (?, 'event', ?, 'Transfer not found in the restaurant account', ?, ?)
+      `).run(o.id, o.status, actor.name, now);
+    }
+
+    realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
+    realtime.publish(`order:${o.token}`, { event: 'order.changed', orderId: o.id, token: o.token });
+    return ok();
+  });
 }
 
 export async function initializePayment({ orderToken, callbackUrl, channel = 'card' }) {
@@ -497,9 +509,17 @@ export async function initializePayment({ orderToken, callbackUrl, channel = 'ca
 }
 
 export async function verifyPayment({ orderToken, reference }) {
+  const cleanRef = String(reference || '').trim();
+  if (!cleanRef) return fail('VALIDATION', 'Payment reference is required.', 'reference');
+
   const o = db.prepare('SELECT * FROM orders WHERE token = ?').get(orderToken);
   if (!o) return fail('NOT_FOUND', 'Order not found.');
   if (o.payment_status === 'paid') return ok({ paid: true });
+
+  const refUsed = db.prepare('SELECT id FROM orders WHERE payment_reference = ? AND id != ?').get(cleanRef, o.id);
+  if (refUsed) {
+    return fail('CONFLICT', 'This payment reference has already been used for another order.');
+  }
 
   const t = db.prepare('SELECT paystack_secret_key FROM tenants WHERE id = ?').get(o.tenant_id);
   const secretKey = t?.paystack_secret_key || process.env.PAYSTACK_SECRET_KEY;
@@ -507,9 +527,13 @@ export async function verifyPayment({ orderToken, reference }) {
     return fail('PAYMENT_UNAVAILABLE', 'Paystack verification is not configured.');
   }
 
-  const verification = await verifyPaystackTransaction(reference, secretKey);
+  const verification = await verifyPaystackTransaction(cleanRef, secretKey);
   if (!verification.ok) {
     return fail('PAYMENT_FAILED', verification.error || 'Payment verification failed.');
+  }
+
+  if (verification.metadata?.orderToken && verification.metadata.orderToken !== o.token) {
+    return fail('PAYMENT_MISMATCH', 'Payment reference does not match this order.');
   }
 
   const expectedKobo = Math.round(Number(o.total) * 100);
@@ -517,17 +541,36 @@ export async function verifyPayment({ orderToken, reference }) {
     return fail('PAYMENT_MISMATCH', 'Verified amount does not match order total.');
   }
 
-  withTransaction(() => {
-    const res = db.prepare("UPDATE orders SET payment_status = 'paid' WHERE id = ? AND payment_status != 'paid'").run(o.id);
-    if (res.changes) {
-      db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'event', ?, 'Card payment verified via Paystack', 'paystack', ?)")
-        .run(o.id, o.status, Date.now());
+  const outcome = withTransaction(() => {
+    const dup = db.prepare('SELECT id FROM orders WHERE payment_reference = ? AND id != ?').get(cleanRef, o.id);
+    if (dup) {
+      return fail('CONFLICT', 'This payment reference has already been used for another order.');
     }
+    const current = db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id);
+    if (!current) return fail('NOT_FOUND', 'Order not found.');
+    if (current.payment_status === 'paid') return ok({ paid: true });
+
+    const now = Date.now();
+    if (current.status === 'awaiting_payment') {
+      db.prepare("UPDATE orders SET payment_status = 'paid', payment_reference = ?, status = 'placed', created_at = ? WHERE id = ? AND payment_status != 'paid'")
+        .run(cleanRef, now, current.id);
+      db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'status', 'placed', 'Order placed (Card payment verified via Paystack)', 'paystack', ?)")
+        .run(current.id, now);
+    } else {
+      const res = db.prepare("UPDATE orders SET payment_status = 'paid', payment_reference = ? WHERE id = ? AND payment_status != 'paid'")
+        .run(cleanRef, current.id);
+      if (res.changes) {
+        db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'event', ?, 'Payment verified via Paystack', 'paystack', ?)")
+          .run(current.id, current.status, now);
+      }
+    }
+    return ok({ paid: true });
   });
 
+  if (!outcome.ok) return outcome;
   realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
   realtime.publish(`order:${o.token}`, { event: 'order.changed', orderId: o.id, token: o.token });
-  return ok({ paid: true });
+  return outcome;
 }
 
 export function expireStaleOrders() {
@@ -559,6 +602,7 @@ export function getRiderJob(token) {
   if (!d) return fail('NOT_FOUND', 'Delivery link not valid.');
 
   const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(d.order_id);
+  if (!o) return fail('NOT_FOUND', 'Order not found.');
   const t = db.prepare('SELECT name, city, brand_color as brandColor, phone, logo, require_delivery_otp as requireDeliveryOtp FROM tenants WHERE id = ?').get(o.tenant_id);
   const itemCount = db.prepare('SELECT SUM(qty) as count FROM order_items WHERE order_id = ?').get(o.id).count || 0;
 

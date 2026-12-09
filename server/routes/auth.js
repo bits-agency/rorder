@@ -25,7 +25,7 @@ export function login({ email, password, clientIp = 'global' }) {
   const expiresAt = now + 30 * 24 * 60 * 60 * 1000; // 30 days
 
   db.prepare('INSERT INTO sessions (token, staff_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(
-    token, s.id, now, expiresAt
+    hashToken(token), s.id, now, expiresAt
   );
 
   const t = s.tenant_id ? db.prepare('SELECT slug FROM tenants WHERE id = ?').get(s.tenant_id) : null;
@@ -45,7 +45,7 @@ export function login({ email, password, clientIp = 'global' }) {
 
 export function logout(actor, token) {
   if (token) {
-    db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+    db.prepare('DELETE FROM sessions WHERE token = ?').run(hashToken(token));
   }
   return ok();
 }

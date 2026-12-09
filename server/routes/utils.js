@@ -77,7 +77,7 @@ export function getActorFromSession(token) {
     JOIN staff s ON sess.staff_id = s.id
     LEFT JOIN tenants t ON s.tenant_id = t.id
     WHERE sess.token = ? AND sess.expires_at > ? AND s.active = 1
-  `).get(token, Date.now());
+  `).get(hashToken(token), Date.now());
 
   return row ? { ...row, active: !!row.active } : null;
 }

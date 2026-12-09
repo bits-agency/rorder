@@ -76,11 +76,11 @@ function _runSeedBody() {
     INSERT INTO tenants (
       id, slug, code, name, city, tagline, cuisines, brand_color, logo, hero_image, hero_headline,
       address, phone, whatsapp, accepting_orders, closed_on, accept_window_min, delivery_fee, vat_rate,
-      min_order, eta_delivery, eta_pickup, cod_cap, status, trial_ends_at, created_at
+      min_order, eta_delivery, eta_pickup, cod_cap, plan, status, trial_ends_at, created_at
     ) VALUES (
       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?
+      ?, ?, ?, ?, ?, ?, ?, ?
     )
   `);
 
@@ -165,7 +165,7 @@ function _runSeedBody() {
       t.brandColor, t.logo || '', t.heroImage, t.heroHeadline || '', t.address, t.phone,
       t.whatsapp || '', t.acceptingOrders ? 1 : 0, t.closedOn || null, t.acceptWindowMin || 10,
       t.deliveryFee || 0, t.vatRate || 0.075, t.minOrder || 0, t.etaDelivery || 35,
-      t.etaPickup || 15, t.codCap || 100000, t.status || 'active', t.trialEndsAt || null, now
+      t.etaPickup || 15, t.codCap || 100000, t.plan || 'free', t.status || 'active', t.trialEndsAt || null, now
     );
 
     if (t.hours) {

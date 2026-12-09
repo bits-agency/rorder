@@ -1,4 +1,4 @@
-import { DAYS, DAY_LABELS } from '../data/tenants';
+import { DAYS, DAY_LABELS } from '../data/tenants.js';
 
 // All opening-hours maths uses Nigerian time (WAT, UTC+1, no daylight saving) so a customer
 // on a phone with the wrong clock or time zone gets the same answer as the server.

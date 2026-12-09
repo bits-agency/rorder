@@ -3,7 +3,7 @@ import { db, withTransaction } from '../db.js';
 import { verifyPaystackTransaction } from '../paystack.js';
 import { sendWelcomeEmail } from '../email.js';
 import { PHONE_PATTERN } from '../../src/utils/pricing.js';
-import { authorize, fail, getPlanPrice, hashPassword, isPlatformActor, normalizePlanId, ok, PLANS } from './utils.js';
+import { authorize, fail, getPlanPrice, hashPassword, hashToken, isPlatformActor, normalizePlanId, ok, PLANS } from './utils.js';
 
 export function getBillingInfo(actor, { tenantId }) {
   const denied = authorize(actor, tenantId, ['owner', 'platform_admin']);
@@ -148,7 +148,7 @@ export function signupTenant(actor, { ownerName, email, password, restaurantName
 
     const sessionToken = randomBytes(24).toString('hex');
     db.prepare('INSERT INTO sessions (token, staff_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
-      .run(sessionToken, staffId, now, now + 30 * 86400000);
+      .run(hashToken(sessionToken), staffId, now, now + 30 * 86400000);
 
     return ok({
       tenant: { id: tenantId, slug, name: rName, plan: provisionedPlan, ...(intendedPlan ? { intendedPlan } : {}) },

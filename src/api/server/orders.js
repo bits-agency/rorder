@@ -91,11 +91,14 @@ export function placeOrder(db, _actor, { tenantId, draft }, now) {
     }
   }
 
-  const openCount = db.orders.filter((o) => o.tenantId === tenant.id && !isClosed(o) && samePhone(o.customer.phone, customer.phone)).length;
+  const openCount = db.orders.filter(
+    (o) => o.tenantId === tenant.id && o.status !== 'awaiting_payment' && !isClosed(o) && samePhone(o.customer.phone, customer.phone),
+  ).length;
   if (openCount >= MAX_OPEN_ORDERS_PER_PHONE) {
     return [db, fail('RATE_LIMITED', 'You already have several orders in progress. Please wait for them to finish.')];
   }
 
+  const initialStatus = paymentMethod === 'card' ? 'awaiting_payment' : 'placed';
   const seq = Math.max(1000, ...db.orders.filter((o) => o.tenantId === tenant.id).map((o) => Number(o.id.split('-')[1]) || 0)) + 1;
   const order = {
     id: `${tenant.code}-${seq}`,
@@ -107,11 +110,15 @@ export function placeOrder(db, _actor, { tenantId, draft }, now) {
     landmark: String(draft.landmark ?? '').trim().slice(0, 120),
     zone: zone ? { id: zone.id, name: zone.name } : null,
     payment: { method: paymentMethod, status: 'unpaid', ...(draft.paymentNote ? { note: String(draft.paymentNote).slice(0, 120) } : {}) },
-    status: 'placed',
+    status: initialStatus,
     etaMinutes: orderType === 'delivery' ? tenant.etaDelivery : tenant.etaPickup,
     createdAt: now,
     delivery: null,
-    history: [event('placed', 'Order placed', 'customer', now)],
+    history: [
+      initialStatus === 'awaiting_payment'
+        ? event('awaiting_payment', 'Awaiting card payment', 'customer', now, 'event')
+        : event('placed', 'Order placed', 'customer', now),
+    ],
     items,
     note: items.map((l) => l.note).filter(Boolean).join('; '),
     ...totals,
@@ -189,13 +196,24 @@ export function initializePayment(db, _actor, { orderToken, channel = 'card' }) 
   return [db, ok({ reference })];
 }
 
-export function verifyPayment(db, _actor, { orderToken }, now) {
+export function verifyPayment(db, _actor, { orderToken, reference }, now) {
   const order = db.orders.find((o) => o.token === orderToken);
   if (!order) return [db, fail('NOT_FOUND', 'Order not found.')];
+  if (order.payment.status === 'paid') return [db, ok({ paid: true, alreadyPaid: true })];
+  if (reference && db.orders.some((o) => o.id !== order.id && o.payment?.reference === reference)) {
+    return [db, fail('CONFLICT', 'This payment reference has already been used for another order.')];
+  }
+  const promoted = order.status === 'awaiting_payment';
   return [withOrder(db, order.id, (o) => ({
     ...o,
-    payment: { ...o.payment, status: 'paid' },
-    history: [...o.history, event(o.status, 'Payment verified via mock gateway', 'paystack', now, 'event')],
+    status: promoted ? 'placed' : o.status,
+    createdAt: promoted ? now : o.createdAt,
+    payment: { ...o.payment, status: 'paid', ...(reference ? { reference } : {}) },
+    history: [
+      ...o.history,
+      ...(promoted ? [event('placed', 'Order placed', 'customer', now)] : []),
+      event(promoted ? 'placed' : o.status, 'Payment verified via mock gateway', 'paystack', now, 'event'),
+    ],
   })), ok({ paid: true })];
 }
 
@@ -204,7 +222,7 @@ export function verifyPayment(db, _actor, { orderToken }, now) {
 export function listOrders(db, actor, { tenantId }) {
   const denied = authorize(actor, tenantId);
   if (denied) return [db, denied];
-  const orders = db.orders.filter((o) => o.tenantId === tenantId).sort((a, b) => b.createdAt - a.createdAt);
+  const orders = db.orders.filter((o) => o.tenantId === tenantId && o.status !== 'awaiting_payment').sort((a, b) => b.createdAt - a.createdAt);
   return [db, ok({ orders })];
 }
 
