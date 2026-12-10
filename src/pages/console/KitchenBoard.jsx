@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
-import { Bell, BellOff, Bike, Copy, MapPin, Maximize2, MessageCircle, Pause, Phone, Play, Search, WifiOff } from 'lucide-react';
+import { Bell, BellOff, Bike, Copy, MapPin, Maximize2, MessageCircle, Pause, Phone, Play, Search, Sun, Volume2, WifiOff } from 'lucide-react';
 import GoLive from './GoLive';
 import Modal from '../../components/Modal';
 import OrderDetail from '../../components/OrderDetail';
 import { Skeleton } from '../../components/PageLoader';
 import { ErrorState } from '../../components/QueryState';
 import { useMutation, useSession } from '../../api/react';
+import { sounds } from '../../utils/audio';
 import { formatNaira, waNumber } from '../../utils/pricing';
 import { openStatus, startOfDay } from '../../utils/hours';
 import { useNow, useOnline } from '../../utils/hooks';
@@ -28,7 +29,25 @@ export default function KitchenBoard() {
   const online = useOnline();
   const now = useNow(1000);
   const [query, setQuery] = useState('');
+  const [volume, setVolume] = useState(() => Math.round(sounds.getVolume() * 100));
+  const [keepAwake, setKeepAwake] = useState(false);
+  const wakeLockRef = useRef(null);
   const [reasonFor, setReasonFor] = useState(null); // { order, action }
+
+  useEffect(() => {
+    let active = true;
+    if (keepAwake && typeof navigator !== 'undefined' && navigator.wakeLock?.request) {
+      navigator.wakeLock.request('screen').then((sentinel) => {
+        if (active) wakeLockRef.current = sentinel;
+        else sentinel.release?.();
+      }).catch(() => {});
+    }
+    return () => {
+      active = false;
+      wakeLockRef.current?.release?.().catch?.(() => {});
+      wakeLockRef.current = null;
+    };
+  }, [keepAwake]);
   const [detail, setDetail] = useState(null);
   const [transition] = useMutation('transition');
   const [resolveTransfer] = useMutation('resolveTransfer');
@@ -65,6 +84,33 @@ export default function KitchenBoard() {
         <button className={`btn ${soundOn ? 'btn-light' : 'btn-primary'}`} onClick={() => setSoundOn(!soundOn)} aria-pressed={soundOn}>
           {soundOn ? <Bell size={16} /> : <BellOff size={16} />} {soundOn ? 'Sound alerts on' : 'Turn on sound alerts'}
         </button>
+        {soundOn && (
+          <div className="row-wrap" style={{ gap: 6, background: '#fff', padding: '5px 10px', borderRadius: 999, border: '1px solid var(--line)' }}>
+            <Volume2 size={14} aria-hidden="true" />
+            <input
+              type="range"
+              min="10"
+              max="100"
+              step="5"
+              aria-label="Alert volume"
+              value={volume}
+              onChange={(e) => {
+                const pct = Number(e.target.value);
+                setVolume(pct);
+                sounds.setVolume(pct / 100);
+              }}
+              onMouseUp={() => sounds.playKitchenAlert()}
+              onTouchEnd={() => sounds.playKitchenAlert()}
+              style={{ width: 72, accentColor: 'var(--brand)' }}
+            />
+            <button type="button" className="link-btn tiny" onClick={() => sounds.playKitchenAlert()} aria-label="Test alert sound">Test</button>
+          </div>
+        )}
+        {typeof navigator !== 'undefined' && 'wakeLock' in navigator && (
+          <button type="button" className={`btn btn-sm ${keepAwake ? 'btn-primary' : 'btn-outline'}`} onClick={() => setKeepAwake((v) => !v)} aria-pressed={keepAwake}>
+            <Sun size={14} /> {keepAwake ? 'Screen awake' : 'Keep awake'}
+          </button>
+        )}
         <span className={`chip ${status.open ? 'chip-ok' : 'chip-bad'}`} role="status">
           {status.open ? 'Taking orders' : status.reason === 'paused' ? 'Paused' : status.reason === 'suspended' ? 'Suspended' : 'Closed'}
         </span>

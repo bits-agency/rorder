@@ -16,7 +16,7 @@ export const PLANS = [
     tagline: 'Best for new kitchens and small food spots launching online.',
     orderCap: FREEMIUM_ORDER_CAP,
     staffCap: FREEMIUM_STAFF_CAP,
-    domainType: 'rorder.shop/r/your-restaurant',
+    domainType: 'roder.com.ng/r/your-restaurant',
     prices: {
       monthly: 0,
       half_yearly: 0,
@@ -24,13 +24,13 @@ export const PLANS = [
     },
     features: [
       { text: 'Up to 25 orders total', included: true },
-      { text: 'Branded ordering page (rorder.shop/r/name)', included: true },
+      { text: 'Branded ordering page (roder.com.ng/r/name)', included: true },
       { text: 'Live Kitchen Display (KDS) & audio chime', included: true },
       { text: 'Cash on delivery & manual bank transfer', included: true },
       { text: '1 Owner staff login', included: true },
       { text: '1-tap WhatsApp rider delivery dispatch', included: true },
       { text: '0% commission on orders forever', included: true },
-      { text: 'Subdomain (name.rorder.shop)', included: false },
+      { text: 'Subdomain (name.roder.com.ng)', included: false },
       { text: 'Automated Paystack card payments', included: false },
       { text: 'Multi-user staff logins (Kitchen, Manager)', included: false },
       { text: 'Rider cash reconciliation & Excel exports', included: false },
@@ -45,7 +45,7 @@ export const PLANS = [
     tagline: 'For busy restaurants, grills, and bakeries scaling orders.',
     orderCap: Infinity,
     staffCap: GROWTH_STAFF_CAP,
-    domainType: 'your-restaurant.rorder.shop',
+    domainType: 'your-restaurant.roder.com.ng',
     prices: {
       monthly: 15000,
       half_yearly: 76500, // 15% discount
@@ -53,7 +53,7 @@ export const PLANS = [
     },
     features: [
       { text: 'Unlimited monthly orders', included: true },
-      { text: 'Dedicated Subdomain (name.rorder.shop)', included: true },
+      { text: 'Dedicated Subdomain (name.roder.com.ng)', included: true },
       { text: 'Live Kitchen Display (KDS) & audio chime', included: true },
       { text: 'Automated Paystack card + transfer payments', included: true },
       { text: 'Up to 3 staff logins (Owner, Manager, Kitchen)', included: true },

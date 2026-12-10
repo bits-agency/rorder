@@ -191,7 +191,7 @@ function ProfileTab({ tenant }) {
         <label className="field">
           <span>Custom Domain (e.g. order.mybrand.com)</span>
           <input className="input" placeholder="order.mybrand.com" value={d.customDomain} onChange={set('customDomain')} />
-          <span className="tiny">Point a CNAME record from your domain DNS to <code>cname.rorder.ng</code> to use your own web address.</span>
+          <span className="tiny">Point a CNAME record from your domain DNS to <code>cname.roder.com.ng</code> to use your own web address.</span>
           <FieldError errors={errors} name="customDomain" />
         </label>
       </div>

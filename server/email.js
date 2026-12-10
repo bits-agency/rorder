@@ -14,7 +14,7 @@ const SMTP_CONFIG = {
   } : null,
 };
 
-const FROM_ADDRESS = process.env.EMAIL_FROM || (RESEND_API_KEY ? 'rorder <onboarding@resend.dev>' : 'rorder by BAMIETECH <notifications@rorder.shop>');
+const FROM_ADDRESS = process.env.EMAIL_FROM || (RESEND_API_KEY ? 'roder <onboarding@resend.dev>' : 'roder by BAMIETECH <notifications@roder.com.ng>');
 
 // Cache transporter or null
 let transporter = null;
@@ -181,13 +181,13 @@ function emailShell(contentHtml) {
 <body>
   <div class="container">
     <div class="header">
-      <a href="https://rorder.shop" class="brand">rorder <span style="color:#ffffff;font-size:14px;font-weight:400;margin-left:6px;">by BAMIETECH</span></a>
+      <a href="${escapeHtml(APP_BASE_URL)}" class="brand">roder <span style="color:#ffffff;font-size:14px;font-weight:400;margin-left:6px;">by BAMIETECH</span></a>
     </div>
     <div class="content">
       ${contentHtml}
     </div>
     <div class="footer">
-      <p>rorder SaaS by BAMIETECH · Built for restaurants across Nigeria</p>
+      <p>roder SaaS by BAMIETECH · Built for restaurants across Nigeria</p>
       <p>Need support? WhatsApp our operations team at <a href="https://wa.me/${escapeHtml(SUPPORT_WHATSAPP)}">${escapeHtml(SUPPORT_PHONE)}</a></p>
     </div>
   </div>
@@ -196,7 +196,7 @@ function emailShell(contentHtml) {
   `.trim();
 }
 
-const APP_BASE_URL = (process.env.APP_BASE_URL || 'https://rorder.shop').replace(/\/+$/, '');
+const APP_BASE_URL = (process.env.APP_BASE_URL || 'https://roder.com.ng').replace(/\/+$/, '');
 
 /**
  * 1. Welcome Email
@@ -207,7 +207,7 @@ export async function sendWelcomeEmail({ to, ownerName, restaurantName, slug, te
   const loginUrl = `${APP_BASE_URL}/staff/login`;
 
   const html = emailShell(`
-    <h2 style="color:#1c1917;margin-top:0;">Welcome to rorder, ${escapeHtml(ownerName || 'Partner')}! 🎉</h2>
+    <h2 style="color:#1c1917;margin-top:0;">Welcome to roder, ${escapeHtml(ownerName || 'Partner')}! 🎉</h2>
     <p>Your restaurant <b>${escapeHtml(restaurantName)}</b> is successfully registered. You now have your own direct ordering storefront and a real-time kitchen console.</p>
 
     <div class="card">
@@ -232,9 +232,9 @@ export async function sendWelcomeEmail({ to, ownerName, restaurantName, slug, te
 
   return sendEmail({
     to,
-    subject: `Welcome to rorder — ${restaurantName} is live!`,
+    subject: `Welcome to roder — ${restaurantName} is live!`,
     html,
-    text: `Welcome to rorder! Your restaurant ${restaurantName} is registered. Store link: ${storeUrl}. Sign in at ${loginUrl}.`,
+    text: `Welcome to roder! Your restaurant ${restaurantName} is registered. Store link: ${storeUrl}. Sign in at ${loginUrl}.`,
     template: 'welcome',
   });
 }
@@ -247,7 +247,7 @@ export async function sendPasswordResetEmail({ to, name, resetLink }) {
   const html = emailShell(`
     <h2 style="color:#1c1917;margin-top:0;">Password Reset Request</h2>
     <p>Hi ${escapeHtml(name || 'there')},</p>
-    <p>We received a request to reset the password for your rorder staff account (<b>${escapeHtml(to)}</b>).</p>
+    <p>We received a request to reset the password for your roder staff account (<b>${escapeHtml(to)}</b>).</p>
 
     <div style="text-align:center;margin:28px 0;">
       <a href="${safeLink}" class="btn">Reset My Password</a>
@@ -259,9 +259,9 @@ export async function sendPasswordResetEmail({ to, name, resetLink }) {
 
   return sendEmail({
     to,
-    subject: `Reset your rorder password`,
+    subject: `Reset your roder password`,
     html,
-    text: `Reset your rorder password by visiting: ${resetLink}. Valid for 1 hour.`,
+    text: `Reset your roder password by visiting: ${resetLink}. Valid for 1 hour.`,
     template: 'password_reset',
   });
 }
@@ -273,7 +273,7 @@ export async function sendTestEmail({ to }) {
   const nowStr = new Date().toLocaleString('en-GB', { timeZone: 'Africa/Lagos' });
   const html = emailShell(`
     <h2 style="color:#1c1917;margin-top:0;">SMTP Delivery Test: Success! ✅</h2>
-    <p>This is a diagnostic test email dispatched from your <b>rorder by BAMIETECH</b> platform administration system.</p>
+    <p>This is a diagnostic test email dispatched from your <b>roder by BAMIETECH</b> platform administration system.</p>
 
     <div class="card">
       <div style="margin-bottom:6px;"><b>Recipient:</b> ${escapeHtml(to)}</div>
@@ -287,10 +287,45 @@ export async function sendTestEmail({ to }) {
 
   return sendEmail({
     to,
-    subject: `rorder SMTP Test — Delivery Verified (${nowStr})`,
+    subject: `roder SMTP Test — Delivery Verified (${nowStr})`,
     html,
-    text: `rorder SMTP Test: Outgoing transactional email is operating normally at ${nowStr}.`,
+    text: `roder SMTP Test: Outgoing transactional email is operating normally at ${nowStr}.`,
     template: 'test',
+  });
+}
+
+/**
+ * 4. Subscription Expiry Reminder Email
+ */
+export async function sendSubscriptionExpiryEmail({ to, ownerName, restaurantName, slug, planName, renewsAt, daysLeft }) {
+  const safeSlug = encodeURIComponent(String(slug || ''));
+  const billingUrl = `${APP_BASE_URL}/staff/${safeSlug}/billing`;
+  const renewDate = renewsAt
+    ? new Date(renewsAt).toLocaleDateString('en-NG', { dateStyle: 'long', timeZone: 'Africa/Lagos' })
+    : 'soon';
+  const urgency = daysLeft <= 0 ? 'has expired' : `expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'}`;
+
+  const html = emailShell(`
+    <h2 style="color:#1c1917;margin-top:0;">Subscription Renewal Reminder</h2>
+    <p>Hi ${escapeHtml(ownerName || 'Partner')},</p>
+    <p>Your <b>${escapeHtml(planName)}</b> subscription for <b>${escapeHtml(restaurantName)}</b> ${escapeHtml(urgency)} (<b>${escapeHtml(renewDate)}</b>).</p>
+    <div class="card">
+      <div><b>Restaurant:</b> ${escapeHtml(restaurantName)}</div>
+      <div><b>Plan:</b> ${escapeHtml(planName)}</div>
+      <div><b>Renewal date:</b> ${escapeHtml(renewDate)}</div>
+    </div>
+    <div style="text-align:center;">
+      <a href="${escapeHtml(billingUrl)}" class="btn">Renew Subscription</a>
+    </div>
+    <p style="font-size:13px;color:#78716c;">Renew promptly so your kitchen console, unlimited orders, and team logins continue uninterrupted.</p>
+  `);
+
+  return sendEmail({
+    to,
+    subject: `Action required: ${restaurantName} roder subscription ${urgency}`,
+    html,
+    text: `Hi ${ownerName || 'Partner'}, your ${planName} subscription for ${restaurantName} ${urgency} (${renewDate}). Renew at ${billingUrl}.`,
+    template: 'subscription_expiry',
   });
 }
 

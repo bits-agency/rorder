@@ -13,7 +13,7 @@ import { useDocumentMeta } from '../utils/hooks';
 export default function Marketplace() {
   const query = useQuery('listPublicTenants');
   const [search, setSearch] = useState('');
-  useDocumentMeta('Featured Restaurant Showcase · rorder by BAMIETECH');
+  useDocumentMeta('Featured Restaurant Showcase · roder by BAMIETECH');
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -26,7 +26,7 @@ export default function Marketplace() {
       title="Featured Restaurants"
       search={{ value: search, onChange: setSearch, placeholder: 'Search showcase restaurants…' }}
       nav={[
-        { to: '/', icon: Home, label: 'rorder home', end: true },
+        { to: '/', icon: Home, label: 'roder home', end: true },
         { to: '/pricing', icon: LayoutGrid, label: 'Pricing & Plans' },
         { to: '/signup', icon: Store, label: 'Start Free Pilot' },
       ]}
@@ -35,7 +35,7 @@ export default function Marketplace() {
         <div className="section-head">
           <div>
             <h2>Featured Restaurant Showcase</h2>
-            <p className="tiny muted">See how Nigerian restaurants use rorder to power online ordering with zero commissions.</p>
+            <p className="tiny muted">See how Nigerian restaurants use roder to power online ordering with zero commissions.</p>
           </div>
           <span className="tiny">{visible.length} showcase spots</span>
         </div>

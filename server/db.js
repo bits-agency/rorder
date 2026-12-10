@@ -427,6 +427,13 @@ const MIGRATIONS = [
       db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_reference ON tenant_invoices(reference);');
     },
   },
+  {
+    id: 5,
+    name: 'subscription_expiry_reminder_tracking',
+    up: () => {
+      addColumnIfMissing('tenants', 'expiry_reminded_at', 'INTEGER');
+    },
+  },
 ];
 
 for (const m of MIGRATIONS) {

@@ -15,7 +15,7 @@ const PRIVACY = [
   ['How long we keep it', 'Order records are kept for as long as the restaurant needs them for its accounts, then personal details on old orders are anonymised. Phone verification codes expire in minutes.'],
   ['Your rights', 'You can ask to see, correct or delete your personal data, and to object to how it is used. Contact the restaurant, or us, and we will help. You can also complain to the Nigeria Data Protection Commission.'],
   ['Cookies and storage', 'We use your browser storage only for things you asked for: your cart, saved delivery details and order links. We do not use advertising or tracking cookies.'],
-  ['Contact', SITE.email ? `Email ${SITE.email}.` : 'Contact the restaurant you ordered from, or the rorder team through the website.'],
+  ['Contact', SITE.email ? `Email ${SITE.email}.` : 'Contact the restaurant you ordered from, or the roder team through the website.'],
 ];
 
 const TERMS = [

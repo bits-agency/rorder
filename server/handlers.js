@@ -94,6 +94,7 @@ export {
   listTenantInvoices,
   listTenantStats,
   lookupGlobalOrder,
+  processSubscriptionExpiries,
   recordManualSubscription,
   sendTestEmail,
   setLeadStatus,

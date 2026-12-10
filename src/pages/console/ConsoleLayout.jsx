@@ -92,7 +92,7 @@ export default function ConsoleLayout() {
       ]}
     >
       {tenant.status === 'suspended' && (
-        <div className="banner banner-bad" role="alert">This restaurant is suspended, so customers cannot order. Contact rorder support to reactivate it.</div>
+        <div className="banner banner-bad" role="alert">This restaurant is suspended, so customers cannot order. Contact roder support to reactivate it.</div>
       )}
       <Outlet context={{ tenant, orders, ordersLoading: ordersQuery.loading, ordersError: ordersQuery.error, refetchOrders: ordersQuery.refetch, soundOn, setSoundOn: toggleSound }} />
     </AppShell>

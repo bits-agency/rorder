@@ -42,7 +42,7 @@ export default function Signup() {
   });
   const [errors, setErrors] = useState({});
 
-  useDocumentMeta('Start your restaurant online · rorder by BAMIETECH');
+  useDocumentMeta('Start your restaurant online · roder by BAMIETECH');
 
   if (session?.tenantSlug) return <Navigate to={`/staff/${session.tenantSlug}/orders`} replace />;
 
@@ -98,7 +98,7 @@ export default function Signup() {
 
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-            <img src="/rorder-logo.png" alt="rorder" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover' }} />
+            <img src="/rorder-logo.png" alt="roder" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover' }} />
             <span className="avatar"><UtensilsCrossed size={18} /></span>
           </div>
 

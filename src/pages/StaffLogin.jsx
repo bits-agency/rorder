@@ -20,7 +20,7 @@ export default function StaffLogin() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [demoStaff, setDemoStaff] = useState([]);
-  useDocumentMeta('Sign in · rorder');
+  useDocumentMeta('Sign in · roder');
   useNoIndex();
 
   useEffect(() => {
@@ -47,7 +47,7 @@ export default function StaffLogin() {
         </Link>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-            <img src="/rorder-logo.png" alt="rorder" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover' }} />
+            <img src="/rorder-logo.png" alt="roder" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover' }} />
             <span className="avatar"><Lock size={18} /></span>
           </div>
           <h1>Sign in to your restaurant</h1>

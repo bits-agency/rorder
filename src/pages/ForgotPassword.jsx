@@ -11,7 +11,7 @@ export default function ForgotPassword() {
   const [sent, setSent] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  useDocumentMeta('Reset your password · rorder');
+  useDocumentMeta('Reset your password · roder');
   useNoIndex();
 
   const submit = async (e) => {
@@ -37,7 +37,7 @@ export default function ForgotPassword() {
         </Link>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-            <img src="/rorder-logo.png" alt="rorder" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover' }} />
+            <img src="/rorder-logo.png" alt="roder" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover' }} />
             <span className="avatar"><KeyRound size={18} /></span>
           </div>
           <h1>Reset your password</h1>

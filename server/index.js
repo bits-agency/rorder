@@ -90,6 +90,8 @@ function isOriginAllowed(origin, reqHost) {
       host === 'localhost' ||
       host === '127.0.0.1' ||
       host.endsWith('.localhost') ||
+      host === 'roder.com.ng' || host.endsWith('.roder.com.ng') ||
+      host === 'roder.ng' || host.endsWith('.roder.ng') ||
       host === 'rorder.shop' || host.endsWith('.rorder.shop') ||
       host === 'rorder.ng' || host.endsWith('.rorder.ng') ||
       (process.env.RENDER_EXTERNAL_HOSTNAME && host === process.env.RENDER_EXTERNAL_HOSTNAME.toLowerCase())
@@ -546,6 +548,7 @@ if (isEntrypoint) {
     try {
       handlers.expireStaleOrders();
       handlers.cleanupExpiredRecords?.();
+      handlers.processSubscriptionExpiries?.();
     } catch (err) {
       console.error('Error sweeping stale orders:', err);
     }

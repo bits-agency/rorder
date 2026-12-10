@@ -49,8 +49,8 @@ const FEATURES = [
 const FAQ = [
   ['Do my customers need to install an app?', 'No. They open your link in their phone browser, order, and track the order from the same link.'],
   ['How do customers pay?', 'Cash on delivery or pickup, or bank transfer to your account (you confirm it in the console). Card payment with Paystack is planned and will go straight to your own Paystack account, never through ours.'],
-  ['Who delivers the food?', 'Your own riders. rorder does not dispatch riders. We give you the tools to hand a delivery to one and follow it.'],
-  ['Do you take a commission?', 'No. rorder is a flat monthly subscription with no per-order charge.'],
+  ['Who delivers the food?', 'Your own riders. roder does not dispatch riders. We give you the tools to hand a delivery to one and follow it.'],
+  ['Do you take a commission?', 'No. roder is a flat monthly subscription with no per-order charge.'],
   ['Do I keep my customers?', 'Yes. The page, the brand and the customer phone numbers are yours.'],
   ['What if the internet drops in my kitchen?', 'The screen shows a clear offline warning so nobody thinks an action saved when it did not. Reload when you are back online to see anything you missed.'],
   ['Is it live?', 'We are onboarding our first restaurants now. Book a demo and we will set up your menu with you.'],
@@ -59,7 +59,7 @@ const FAQ = [
 export default function Landing() {
   const [cycle, setCycle] = useState('monthly');
   const [menuOpen, setMenuOpen] = useState(false);
-  useDocumentMeta('rorder: online ordering for restaurants in Nigeria', undefined, '/rorder-logo.png');
+  useDocumentMeta('roder: online ordering for restaurants in Nigeria', undefined, '/rorder-logo.png');
   useEffect(() => {
     document.querySelector('meta[name="description"]')?.setAttribute('content', 'Give your restaurant its own ordering link, a loud kitchen screen and rider links. Cash and bank transfer, no commission on orders.');
   }, []);
@@ -69,8 +69,8 @@ export default function Landing() {
       <a href="#main" className="skip-link">Skip to content</a>
       <header className="mk-nav">
         <div className="mk-wrap mk-nav-inner">
-          <Link to="/" className="mk-logo" aria-label="rorder home" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-            <img src="/rorder-logo.png" alt="rorder" style={{ height: 34, width: 'auto', borderRadius: 8, objectFit: 'contain' }} />
+          <Link to="/" className="mk-logo" aria-label="roder home" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+            <img src="/rorder-logo.png" alt="roder" style={{ height: 34, width: 'auto', borderRadius: 8, objectFit: 'contain' }} />
           </Link>
           <nav className="mk-links" aria-label="Sections">
             <a href="#how">How it works</a>
@@ -111,7 +111,7 @@ export default function Landing() {
               <span className="mk-eyebrow">Online ordering for restaurants in Nigeria</span>
               <h1>Stop losing orders <em>in WhatsApp chats.</em></h1>
               <p className="mk-lead">
-                rorder gives your restaurant its own ordering link, a loud kitchen screen and a simple page for your riders.
+                roder gives your restaurant its own ordering link, a loud kitchen screen and a simple page for your riders.
                 Customers order and track live. You keep your customers and your money.
               </p>
               <div className="mk-cta-row">
@@ -127,7 +127,7 @@ export default function Landing() {
             <div className="mk-visual">
               <div className="mk-browser">
                 <div className="mk-browser-bar" aria-hidden="true"><i /><i /><i /></div>
-                <img src={boardImg} width="1440" height="900" alt="The rorder kitchen board showing new, preparing, ready and out-for-delivery orders" />
+                <img src={boardImg} width="1440" height="900" alt="The roder kitchen board showing new, preparing, ready and out-for-delivery orders" />
               </div>
               <div className="mk-phone">
                 <img src={trackerPhone} width="585" height="1170" alt="A customer's phone showing live order tracking" />
@@ -470,9 +470,9 @@ export default function Landing() {
             <div className="mk-cta-band">
               <div>
                 <h2 id="demo-h">See it with your own menu</h2>
-                <p className="mk-lead">Tell us about your restaurant and we will walk you through rorder and set up your menu with you.</p>
+                <p className="mk-lead">Tell us about your restaurant and we will walk you through roder and set up your menu with you.</p>
                 {SITE.whatsapp && (
-                  <a className="btn btn-light" style={{ marginTop: 22 }} href={waLink('Hello, I would like a demo of rorder for my restaurant.')} target="_blank" rel="noreferrer">
+                  <a className="btn btn-light" style={{ marginTop: 22 }} href={waLink('Hello, I would like a demo of roder for my restaurant.')} target="_blank" rel="noreferrer">
                     <MessageCircle size={16} /> Chat on WhatsApp
                   </a>
                 )}
@@ -489,7 +489,7 @@ export default function Landing() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 32, paddingBottom: 32, borderBottom: '1px solid var(--line)' }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-                <img src="/rorder-logo.png" alt="rorder" style={{ height: 32, width: 'auto', borderRadius: 8, objectFit: 'contain' }} />
+                <img src="/rorder-logo.png" alt="roder" style={{ height: 32, width: 'auto', borderRadius: 8, objectFit: 'contain' }} />
               </div>
               <p className="tiny muted" style={{ lineHeight: 1.6 }}>
                 Food ordering and kitchen operating system for restaurants in Nigeria. Keep your profits, brand, and customers.
@@ -526,7 +526,7 @@ export default function Landing() {
                 <Link to="/terms">Terms of Service</Link>
                 <Link to="/admin">Platform Admin</Link>
                 {SITE.whatsapp && (
-                  <a href={waLink('Hello rorder support')} target="_blank" rel="noreferrer">
+                  <a href={waLink('Hello roder support')} target="_blank" rel="noreferrer">
                     WhatsApp Support
                   </a>
                 )}
@@ -535,7 +535,7 @@ export default function Landing() {
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 20, flexWrap: 'wrap', gap: 12 }}>
-            <span className="tiny muted">© {YEAR} rorder by BAMIETECH IT SOLUTIONS. All rights reserved.</span>
+            <span className="tiny muted">© {YEAR} roder by BAMIETECH IT SOLUTIONS. All rights reserved.</span>
             <span className="tiny muted">0% Commission · Built for Nigerian food businesses</span>
           </div>
         </div>

@@ -44,11 +44,11 @@ export default function AppShell({
               {tenant?.logo ? (
                 <img src={tenant.logo} alt="" className="logo-img" />
               ) : (
-                <img src="/rorder-logo.png" alt="rorder" className="logo-img" style={{ objectFit: 'contain' }} />
+                <img src="/rorder-logo.png" alt="roder" className="logo-img" style={{ objectFit: 'contain' }} />
               )}
             </span>
             <span className="logo-text">
-              {tenant ? tenant.name : 'rorder'}
+              {tenant ? tenant.name : 'roder'}
               <small>{tenant ? tenant.city : 'Food ordering platform'}</small>
             </span>
           </div>

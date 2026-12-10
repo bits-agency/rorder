@@ -438,7 +438,7 @@ export default function Storefront() {
             })}
           </dl>
         </div>
-        <p className="tiny"><Link to="/privacy">Privacy notice</Link> · <Link to="/terms">Terms</Link> · <Link to={`${base}/staff`}>Staff sign in</Link> · Powered by rorder</p>
+        <p className="tiny"><Link to="/privacy">Privacy notice</Link> · <Link to="/terms">Terms</Link> · <Link to={`${base}/staff`}>Staff sign in</Link> · Powered by roder</p>
       </section>
 
       {cartCount > 0 && (

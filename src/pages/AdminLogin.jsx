@@ -13,7 +13,7 @@ export default function AdminLogin() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
-  useDocumentMeta('Platform Administration · rorder');
+  useDocumentMeta('Platform Administration · roder');
   useNoIndex();
 
   if (session && isPlatformStaff(session.role)) {
@@ -61,7 +61,7 @@ export default function AdminLogin() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 14 }}>
             <img
               src="/rorder-logo.png"
-              alt="rorder"
+              alt="roder"
               style={{ width: 48, height: 48, borderRadius: 12, objectFit: 'cover' }}
             />
             <span

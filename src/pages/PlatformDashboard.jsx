@@ -29,7 +29,7 @@ export default function PlatformDashboard() {
   const session = useSession();
   const navigate = useNavigate();
   const { confirm, toast } = useFeedback();
-  useDocumentMeta('BAMIETECH Platform Administration · rorder');
+  useDocumentMeta('BAMIETECH Platform Administration · roder');
   useNoIndex();
 
   useEffect(() => subscribeRealtimeChannel({ wildcard: true }), []);
@@ -613,7 +613,7 @@ export default function PlatformDashboard() {
                         <td style={{ padding: '10px' }}>{l.name}</td>
                         <td style={{ padding: '10px' }}>
                           <a
-                            href={`https://wa.me/${l.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hello ${l.name}, this is BAMIETECH regarding your rorder demo request for ${l.restaurant}!`)}`}
+                            href={`https://wa.me/${l.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hello ${l.name}, this is BAMIETECH regarding your roder demo request for ${l.restaurant}!`)}`}
                             target="_blank"
                             rel="noreferrer"
                             style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#16a34a', fontWeight: 600 }}
@@ -681,15 +681,15 @@ export default function PlatformDashboard() {
               </p>
 
               <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 8, padding: 14, fontSize: '0.88rem', display: 'grid', gap: 6 }}>
-                <div><b>Storefront URL:</b> <a href={`/restaurant/${onboardSuccess.slug}`} target="_blank" rel="noreferrer">rorder.shop/restaurant/{onboardSuccess.slug}</a></div>
-                <div><b>Staff Login:</b> <a href={`/restaurant/${onboardSuccess.slug}/staff`} target="_blank" rel="noreferrer">rorder.shop/restaurant/{onboardSuccess.slug}/staff</a></div>
+                <div><b>Storefront URL:</b> <a href={`/restaurant/${onboardSuccess.slug}`} target="_blank" rel="noreferrer">roder.com.ng/restaurant/{onboardSuccess.slug}</a></div>
+                <div><b>Staff Login:</b> <a href={`/restaurant/${onboardSuccess.slug}/staff`} target="_blank" rel="noreferrer">roder.com.ng/restaurant/{onboardSuccess.slug}/staff</a></div>
                 <div><b>Owner Email:</b> {onboardSuccess.ownerEmail}</div>
                 <div><b>Temporary Password:</b> <code style={{ background: '#f1f5f9', padding: '2px 6px', borderRadius: 4 }}>{onboardSuccess.tempPassword}</code></div>
               </div>
 
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 <a
-                  href={`https://wa.me/${onboardSuccess.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hello! Your restaurant ${onboardSuccess.name} is now live on rorder by BAMIETECH.\n\nYour Store Link: https://rorder.shop/restaurant/${onboardSuccess.slug}\nYour Staff Login: https://rorder.shop/restaurant/${onboardSuccess.slug}/staff\nLogin Email: ${onboardSuccess.ownerEmail}\nTemporary Password: ${onboardSuccess.tempPassword}\n\nSign in to review your menu and accept orders!`)}`}
+                  href={`https://wa.me/${onboardSuccess.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hello! Your restaurant ${onboardSuccess.name} is now live on roder by BAMIETECH.\n\nYour Store Link: https://roder.com.ng/restaurant/${onboardSuccess.slug}\nYour Staff Login: https://roder.com.ng/restaurant/${onboardSuccess.slug}/staff\nLogin Email: ${onboardSuccess.ownerEmail}\nTemporary Password: ${onboardSuccess.tempPassword}\n\nSign in to review your menu and accept orders!`)}`}
                   target="_blank"
                   rel="noreferrer"
                   className="btn btn-primary btn-sm"
@@ -1160,7 +1160,7 @@ export default function PlatformDashboard() {
               </div>
               <div style={{ display: 'grid', gap: 6, fontSize: '0.84rem' }}>
                 <div><b>Provider:</b> Brevo / Universal SMTP Engine</div>
-                <div><b>From Header:</b> notifications@rorder.shop</div>
+                <div><b>From Header:</b> notifications@roder.com.ng</div>
                 <div><b>Active Automated Triggers:</b></div>
                 <ul style={{ margin: '4px 0 0 16px', padding: 0, color: 'var(--ink-2)' }}>
                   <li>Instant Welcome Email on restaurant registration</li>

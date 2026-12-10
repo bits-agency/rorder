@@ -79,7 +79,7 @@ export async function requestPasswordReset({ email }) {
       .run(tokenHash, staff.id, expiresAt);
   });
 
-  const baseUrl = (process.env.APP_BASE_URL || 'https://rorder.shop').replace(/\/+$/, '');
+  const baseUrl = (process.env.APP_BASE_URL || 'https://roder.com.ng').replace(/\/+$/, '');
   const resetLink = `${baseUrl}/staff/reset-password?token=${token}`;
   sendPasswordResetEmail({
     to: staff.email,

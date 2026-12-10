@@ -25,7 +25,7 @@ export default function RestaurantStaffLogin() {
     import('../data/tenants').then((m) => setDemoStaff(m.DEMO_STAFF || [])).catch(() => {});
   }, []);
 
-  useDocumentMeta(`${tenant.name} Staff Portal · rorder`, tenant.brandColor, tenant.logo);
+  useDocumentMeta(`${tenant.name} Staff Portal · roder`, tenant.brandColor, tenant.logo);
   useNoIndex();
 
   // If already logged in for this restaurant, route directly to orders

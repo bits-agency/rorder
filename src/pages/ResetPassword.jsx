@@ -17,7 +17,7 @@ export default function ResetPassword() {
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
 
-  useDocumentMeta('Set new password · rorder');
+  useDocumentMeta('Set new password · roder');
   useNoIndex();
 
   const submit = async (e) => {
@@ -51,7 +51,7 @@ export default function ResetPassword() {
         <div style={{ textAlign: 'center', marginBottom: 20 }}>
           <img
             src="/rorder-logo.png"
-            alt="rorder logo"
+            alt="roder logo"
             style={{ height: 48, width: 'auto', margin: '0 auto 12px auto', display: 'block', objectFit: 'contain' }}
           />
         </div>

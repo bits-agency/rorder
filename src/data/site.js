@@ -1,7 +1,7 @@
 // Marketing-site settings. Leave a value empty and the matching UI is simply not shown,
 // so no placeholder phone number or price is ever displayed to visitors.
 export const SITE = {
-  name: 'rorder',
+  name: 'roder',
   whatsapp: '2349136447931',
   phone: '09136447931',
   email: 'ibamidele029@gmail.com',

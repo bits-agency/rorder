@@ -28,19 +28,22 @@ export function detectTenantHost(hostname = typeof window !== 'undefined' ? wind
   if (localMatch && !['www', 'app', 'api', 'admin'].includes(localMatch[1])) {
     return localMatch[1];
   }
-  const rorderMatch = hostname.match(/^([a-z0-9-]+)\.rorder\.(ng|shop|app|com|io)$/i);
-  if (rorderMatch && !['www', 'app', 'api', 'admin'].includes(rorderMatch[1])) {
-    return rorderMatch[1];
+  const roderMatch = hostname.match(/^([a-z0-9-]+)\.(?:roder\.com\.ng|roder\.(?:ng|shop|app|com|io)|rorder\.(?:ng|shop|app|com|io))$/i);
+  if (roderMatch && !['www', 'app', 'api', 'admin'].includes(roderMatch[1])) {
+    return roderMatch[1];
   }
+  const lower = hostname.toLowerCase();
   if (
-    !hostname.endsWith('rorder.ng') &&
-    !hostname.endsWith('rorder.shop') &&
-    !hostname.endsWith('rorder.com') &&
-    !hostname.endsWith('rorder.app') &&
-    !hostname.includes('localhost')
+    lower === 'roder.com.ng' || lower.endsWith('.roder.com.ng') ||
+    lower === 'roder.ng' || lower.endsWith('.roder.ng') ||
+    lower.endsWith('rorder.ng') ||
+    lower.endsWith('rorder.shop') ||
+    lower.endsWith('rorder.com') ||
+    lower.endsWith('rorder.app') ||
+    lower.includes('localhost')
   ) {
-    return hostname;
+    return null;
   }
-  return null;
+  return hostname;
 }
 

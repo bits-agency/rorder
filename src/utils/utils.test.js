@@ -112,7 +112,10 @@ describe('brand colours', () => {
 describe('domain and host routing', () => {
   it('extracts tenant slug from subdomains correctly', () => {
     expect(detectTenantHost('afnah.rorder.ng')).toBe('afnah');
+    expect(detectTenantHost('asawan.roder.com.ng')).toBe('asawan');
     expect(detectTenantHost('mama-put.localhost')).toBe('mama-put');
+    expect(detectTenantHost('roder.com.ng')).toBeNull();
+    expect(detectTenantHost('www.roder.com.ng')).toBeNull();
     expect(detectTenantHost('rorder.ng')).toBeNull();
     expect(detectTenantHost('www.rorder.ng')).toBeNull();
     expect(detectTenantHost('localhost')).toBeNull();

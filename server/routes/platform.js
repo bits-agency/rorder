@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { db, withTransaction } from '../db.js';
 import { realtime } from '../realtime.js';
-import { sendWelcomeEmail, sendTestEmail as sendTestEmailService, listEmailLogs as listEmailLogsService } from '../email.js';
+import { sendWelcomeEmail, sendTestEmail as sendTestEmailService, listEmailLogs as listEmailLogsService, sendSubscriptionExpiryEmail } from '../email.js';
 import { PHONE_PATTERN, phoneDigits } from '../../src/utils/pricing.js';
 import { canBillRole, DAY_MS, fail, hashPassword, hitRateLimit, isPlatformActor, isSuperAdminRole, isTenantStr, normalizePlanId, ok, PLATFORM_ROLES } from './utils.js';
 
@@ -423,5 +423,54 @@ export function cleanupExpiredRecords() {
       AND status IN ('delivered', 'collected', 'declined', 'cancelled', 'expired')
       AND customer_name != 'Anonymized Customer'
   `).run(piiCutoff);
+}
+
+let lastExpirySweep = 0;
+export function processSubscriptionExpiries(force = false) {
+  const now = Date.now();
+  if (!force && now - lastExpirySweep < 6 * 60 * 60 * 1000) return { checked: 0, reminded: 0, expired: 0 };
+  lastExpirySweep = now;
+
+  const paidTenants = db.prepare(`
+    SELECT id, slug, name, plan, subscription_status, subscription_renews_at, expiry_reminded_at
+    FROM tenants
+    WHERE status = 'active' AND plan NOT IN ('free', 'pilot') AND subscription_renews_at IS NOT NULL
+  `).all();
+
+  let reminded = 0;
+  let expired = 0;
+  for (const t of paidTenants) {
+    const renewMs = Date.parse(t.subscription_renews_at);
+    if (!Number.isFinite(renewMs)) continue;
+    const daysLeft = Math.ceil((renewMs - now) / DAY_MS);
+
+    // Mark expired after 3-day grace window past renewal date
+    if (daysLeft <= -3 && t.subscription_status !== 'expired') {
+      db.prepare("UPDATE tenants SET subscription_status = 'expired' WHERE id = ?").run(t.id);
+      expired += 1;
+    }
+
+    // Send reminder email once per 7 days when within 3 days of expiry
+    const recentlyReminded = t.expiry_reminded_at && (now - Number(t.expiry_reminded_at) < 7 * DAY_MS);
+    if (daysLeft <= 3 && !recentlyReminded) {
+      const owner = db.prepare("SELECT name, email FROM staff WHERE tenant_id = ? AND role = 'owner' AND active = 1 ORDER BY created_at ASC LIMIT 1").get(t.id);
+      if (owner?.email) {
+        const planLabel = t.plan === 'enterprise' ? 'Enterprise' : 'Growth';
+        db.prepare('UPDATE tenants SET expiry_reminded_at = ? WHERE id = ?').run(now, t.id);
+        sendSubscriptionExpiryEmail({
+          to: owner.email,
+          ownerName: owner.name,
+          restaurantName: t.name,
+          slug: t.slug,
+          planName: planLabel,
+          renewsAt: t.subscription_renews_at,
+          daysLeft,
+        }).catch((err) => console.error('[Subscription Expiry Email Error]', err));
+        reminded += 1;
+      }
+    }
+  }
+
+  return { checked: paidTenants.length, reminded, expired };
 }
 

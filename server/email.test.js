@@ -43,7 +43,7 @@ describe('Group 3: Transactional Email Infrastructure & Diagnostics', () => {
     const resetLog = logs.find((l) => l.recipient === 'staff@testrestaurant.ng');
     expect(resetLog).toBeDefined();
     expect(resetLog.template).toBe('password_reset');
-    expect(resetLog.subject).toContain('Reset your rorder password');
+    expect(resetLog.subject).toContain('Reset your roder password');
   });
 
   it('sendTestEmail allows superadmin to trigger test and validates recipient', async () => {

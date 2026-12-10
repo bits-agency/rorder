@@ -12,7 +12,7 @@ const YEAR = new Date().getFullYear();
 const PRICING_FAQS = [
   {
     q: 'Do you really take 0% commission on orders?',
-    a: 'Yes, 100% zero commission. Unlike delivery aggregators who take 20% to 30% from every plate of food, rorder charges a flat subscription. Every Naira your customers pay belongs entirely to your restaurant.',
+    a: 'Yes, 100% zero commission. Unlike delivery aggregators who take 20% to 30% from every plate of food, roder charges a flat subscription. Every Naira your customers pay belongs entirely to your restaurant.',
   },
   {
     q: 'What happens when my 25 free orders end on the Free Pilot?',
@@ -23,8 +23,8 @@ const PRICING_FAQS = [
     a: 'Paying upfront for 6 months gives you an immediate 15% discount. Choosing the 1-year annual plan saves you 25% (giving you 3 whole months completely free) and protects your restaurant from any future subscription price increases.',
   },
   {
-    q: 'Do I need special kitchen hardware or printers to use rorder?',
-    a: 'No special hardware is required. rorder runs in any web browser on any standard Android tablet, iPad, kitchen laptop, or smartphone. If you already have a thermal POS receipt printer, rorder supports direct 80mm ticket printing in 1 click.',
+    q: 'Do I need special kitchen hardware or printers to use roder?',
+    a: 'No special hardware is required. roder runs in any web browser on any standard Android tablet, iPad, kitchen laptop, or smartphone. If you already have a thermal POS receipt printer, roder supports direct 80mm ticket printing in 1 click.',
   },
   {
     q: 'Can my customers pay by cash and bank transfer?',
@@ -32,14 +32,14 @@ const PRICING_FAQS = [
   },
   {
     q: 'How does custom subdomain and custom domain work?',
-    a: 'On the Free Pilot, your link is rorder.shop/r/your-restaurant. On the Growth plan, you get your own branded subdomain (yourname.rorder.shop). On the Enterprise plan, we help you link your completely custom domain (orders.yourrestaurant.com) with an automated free SSL certificate.',
+    a: 'On the Free Pilot, your link is roder.com.ng/r/your-restaurant. On the Growth plan, you get your own branded subdomain (yourname.roder.com.ng). On the Enterprise plan, we help you link your completely custom domain (orders.yourrestaurant.com) with an automated free SSL certificate.',
   },
 ];
 
 export default function PricingPage() {
   const [cycle, setCycle] = useState('monthly'); // 'monthly' | 'half_yearly' | 'yearly'
   const [menuOpen, setMenuOpen] = useState(false);
-  useDocumentMeta('Pricing & Plans (0% Commission) · rorder by BAMIETECH', undefined, '/rorder-logo.png');
+  useDocumentMeta('Pricing & Plans (0% Commission) · roder by BAMIETECH', undefined, '/rorder-logo.png');
 
   const waLink = (text) => `https://wa.me/${SITE.whatsapp}?text=${encodeURIComponent(text)}`;
 
@@ -50,8 +50,8 @@ export default function PricingPage() {
       {/* Navigation Header */}
       <header className="mk-nav">
         <div className="mk-wrap mk-nav-inner">
-          <Link to="/" className="mk-logo" aria-label="rorder home" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-            <img src="/rorder-logo.png" alt="rorder" style={{ height: 34, width: 'auto', borderRadius: 8, objectFit: 'contain' }} />
+          <Link to="/" className="mk-logo" aria-label="roder home" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+            <img src="/rorder-logo.png" alt="roder" style={{ height: 34, width: 'auto', borderRadius: 8, objectFit: 'contain' }} />
           </Link>
           <nav className="mk-links" aria-label="Sections">
             <Link to="/#how">How it works</Link>
@@ -402,7 +402,7 @@ export default function PricingPage() {
                 <div style={{ display: 'flex', gap: 12, marginTop: 20, flexWrap: 'wrap' }}>
                   <Link to="/signup" className="btn btn-light">Start your free pilot</Link>
                   {SITE.whatsapp && (
-                    <a className="btn btn-outline" style={{ borderColor: 'rgba(255,255,255,0.4)', color: '#fff' }} href={waLink('Hello, I have a question about rorder pricing.')} target="_blank" rel="noreferrer">
+                    <a className="btn btn-outline" style={{ borderColor: 'rgba(255,255,255,0.4)', color: '#fff' }} href={waLink('Hello, I have a question about roder pricing.')} target="_blank" rel="noreferrer">
                       <MessageCircle size={16} /> Chat with sales on WhatsApp
                     </a>
                   )}
@@ -419,7 +419,7 @@ export default function PricingPage() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 32, paddingBottom: 32, borderBottom: '1px solid var(--line)' }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-                <img src="/rorder-logo.png" alt="rorder" style={{ height: 32, width: 'auto', borderRadius: 8, objectFit: 'contain' }} />
+                <img src="/rorder-logo.png" alt="roder" style={{ height: 32, width: 'auto', borderRadius: 8, objectFit: 'contain' }} />
               </div>
               <p className="tiny muted" style={{ lineHeight: 1.6 }}>
                 Food ordering and kitchen operating system for restaurants in Nigeria. Keep your profits, brand, and customers.
@@ -456,7 +456,7 @@ export default function PricingPage() {
                 <Link to="/terms">Terms of Service</Link>
                 <Link to="/admin">Platform Admin</Link>
                 {SITE.whatsapp && (
-                  <a href={waLink('Hello rorder support')} target="_blank" rel="noreferrer">
+                  <a href={waLink('Hello roder support')} target="_blank" rel="noreferrer">
                     WhatsApp Support
                   </a>
                 )}
@@ -465,7 +465,7 @@ export default function PricingPage() {
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 20, flexWrap: 'wrap', gap: 12 }}>
-            <span className="tiny muted">© {YEAR} rorder by BAMIETECH IT SOLUTIONS. All rights reserved.</span>
+            <span className="tiny muted">© {YEAR} roder by BAMIETECH IT SOLUTIONS. All rights reserved.</span>
             <span className="tiny muted">0% Commission · Built for Nigerian food businesses</span>
           </div>
         </div>
