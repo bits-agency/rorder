@@ -75,31 +75,31 @@ export default function ItemEditor({ item, categories, onSave, onDelete, onClose
         <div className="sheet-body">
           <h2>{item ? 'Edit item' : 'Add menu item'}</h2>
 
-          <div className="row-wrap" style={{ alignItems: 'stretch', flexWrap: 'nowrap', gap: 16 }}>
-            <div>
+          <div className="form-split">
+            <div style={{ flex: 'none' }}>
               <button type="button" className="photo-drop" onClick={() => fileRef.current?.click()} aria-label="Choose a photo">
-                {draft.image ? <img src={draft.image} alt="" /> : <span><ImagePlus size={26} /><br />{busy ? 'Processing…' : 'Add photo'}</span>}
+                {draft.image ? <img src={draft.image} alt="" /> : <span><ImagePlus size={24} /><br />{busy ? 'Processing…' : 'Add photo'}</span>}
               </button>
               {fieldError('image')}
             </div>
             <input ref={fileRef} type="file" accept="image/*" hidden onChange={pickPhoto} data-testid="photo-input" />
-            <div style={{ display: 'grid', gap: 12, flex: 1, minWidth: 0 }}>
+            <div style={{ display: 'grid', gap: 12, flex: 1, minWidth: 0, width: '100%' }}>
               <label className="field"><span>Name</span><input className="input" value={draft.name} onChange={set('name')} maxLength={80} aria-invalid={!!errors.name} data-autofocus />{fieldError('name')}</label>
-              <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
-                <label className="field" style={{ flex: 1 }}><span>Price (₦)</span>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10 }}>
+                <label className="field"><span>Price (₦)</span>
                   <input className="input" type="number" min="1" step="1" inputMode="numeric" value={draft.price} onChange={set('price')} aria-invalid={!!errors.price} />{fieldError('price')}</label>
-                <label className="field" style={{ flex: 1 }}><span>Prep time</span>
+                <label className="field"><span>Prep time</span>
                   <input className="input" value={draft.prepTime} onChange={set('prepTime')} placeholder={draft.prepType === 'made_to_order' ? '30 min' : '5-10 min'} /></label>
               </div>
 
               {/* Kitchen Prep Mode (Pre-cooked vs Fresh Grill) */}
               <div className="field">
                 <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>Kitchen Preparation Mode</span>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 4 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginTop: 4 }}>
                   <button
                     type="button"
                     className={`btn btn-sm ${draft.prepType === 'ready_to_serve' ? 'btn-primary' : 'btn-outline'}`}
-                    style={{ justifyContent: 'center', fontSize: '0.78rem', padding: '6px 8px' }}
+                    style={{ justifyContent: 'center', fontSize: '0.76rem', padding: '7px 8px', whiteSpace: 'normal', lineHeight: 1.2, textAlign: 'center' }}
                     onClick={() => setDraft((d) => ({ ...d, prepType: 'ready_to_serve', prepTime: d.prepTime || '5-10 min' }))}
                   >
                     ⚡ Ready (Pre-cooked)
@@ -107,7 +107,7 @@ export default function ItemEditor({ item, categories, onSave, onDelete, onClose
                   <button
                     type="button"
                     className={`btn btn-sm ${draft.prepType === 'made_to_order' ? 'btn-primary' : 'btn-outline'}`}
-                    style={{ justifyContent: 'center', fontSize: '0.78rem', padding: '6px 8px' }}
+                    style={{ justifyContent: 'center', fontSize: '0.76rem', padding: '7px 8px', whiteSpace: 'normal', lineHeight: 1.2, textAlign: 'center' }}
                     onClick={() => setDraft((d) => ({ ...d, prepType: 'made_to_order', prepTime: d.prepTime === '5-10 min' ? '30 min' : d.prepTime }))}
                   >
                     🔥 Made to order (Fresh)
@@ -137,17 +137,17 @@ export default function ItemEditor({ item, categories, onSave, onDelete, onClose
             </div>
             {draft.modifierGroups.map((g, gi) => (
               <div key={gi} className="card card-cream" style={{ boxShadow: 'none', padding: 14, display: 'grid', gap: 10 }}>
-                <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
-                  <input className="input" aria-label="Group name" placeholder="Group name, e.g. Pick a protein" value={g.name} onChange={(e) => updateGroup(gi, { name: e.target.value })} />
+                <div className="row-wrap" style={{ gap: 8 }}>
+                  <input className="input" style={{ flex: '1 1 160px', minWidth: 0 }} aria-label="Group name" placeholder="Group name, e.g. Pick a protein" value={g.name} onChange={(e) => updateGroup(gi, { name: e.target.value })} />
                   <label className="row-wrap" style={{ flexWrap: 'nowrap', whiteSpace: 'nowrap', fontSize: '0.8rem' }}>
                     <input type="checkbox" checked={g.required} onChange={(e) => updateGroup(gi, { required: e.target.checked })} /> Required
                   </label>
                   <button type="button" className="icon-btn" aria-label="Remove group" onClick={() => setDraft((d) => ({ ...d, modifierGroups: d.modifierGroups.filter((_, i) => i !== gi) }))}><Trash2 size={16} /></button>
                 </div>
                 {g.options.map((o, oi) => (
-                  <div key={oi} className="row-wrap" style={{ flexWrap: 'nowrap' }}>
-                    <input className="input" aria-label="Choice name" placeholder="Choice" value={o.name} onChange={(e) => updateOption(gi, oi, { name: e.target.value })} />
-                    <input className="input" style={{ width: 110 }} type="number" min="0" step="1" aria-label="Extra price" placeholder="+₦" value={o.price} onChange={(e) => updateOption(gi, oi, { price: e.target.value })} />
+                  <div key={oi} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <input className="input" style={{ flex: 1, minWidth: 0 }} aria-label="Choice name" placeholder="Choice" value={o.name} onChange={(e) => updateOption(gi, oi, { name: e.target.value })} />
+                    <input className="input" style={{ width: 88, flex: 'none' }} type="number" min="0" step="1" aria-label="Extra price" placeholder="+₦" value={o.price} onChange={(e) => updateOption(gi, oi, { price: e.target.value })} />
                     <button type="button" className="icon-btn" aria-label="Remove choice" onClick={() => updateGroup(gi, { options: g.options.filter((_, i) => i !== oi) })}><X size={16} /></button>
                   </div>
                 ))}

@@ -162,8 +162,8 @@ function CategoryManager({ tenant, itemCount }) {
         </div>
       ))}
       <form className="row-wrap" style={{ flexWrap: 'nowrap' }} onSubmit={async (e) => { e.preventDefault(); if (await run(add({ tenantId: tenant.id, name }))) setName(''); }}>
-        <input className="input" aria-label="New category" placeholder="New category, e.g. Breakfast" value={name} onChange={(e) => setName(e.target.value)} />
-        <button className="btn btn-outline btn-sm">Add</button>
+        <input className="input" style={{ flex: 1, minWidth: 0 }} aria-label="New category" placeholder="New category, e.g. Breakfast" value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="btn btn-outline btn-sm" style={{ flex: 'none' }}>Add</button>
       </form>
       {error && <p className="error-text" role="alert">{error}</p>}
     </section>

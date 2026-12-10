@@ -144,6 +144,8 @@ export function saveMenuItem(actor, { tenantId, item }) {
 }
 
 export function updateMenuItem(actor, { itemId, patch }) {
+  if (!actor) return fail('UNAUTHORIZED', 'Please sign in.');
+  if (!patch || typeof patch !== 'object') return fail('VALIDATION', 'Invalid item update.');
   const item = db.prepare('SELECT * FROM items WHERE id = ?').get(itemId);
   if (!item) return fail('NOT_FOUND', 'Item not found.');
 

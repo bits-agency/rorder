@@ -35,7 +35,7 @@ const FIELDS = {
   whatsapp: (v) => v === '' || /^\d{10,15}$/.test(v) || 'WhatsApp number must be digits with the country code, e.g. 2348012345678.',
   brandColor: (v) => isHexColor(v) || 'Use a 6-digit colour code like #f97316.',
   logo: (v) => isDataImage(v) || 'Logo must be an image under 400 KB.',
-  heroImage: (v) => (typeof v === 'string' && (v.startsWith('https://') || isDataImage(v)) && v !== '') || 'Cover photo must be an image.',
+  heroImage: (v) => v === '' || (typeof v === 'string' && (v.startsWith('https://') || v.startsWith('/uploads/') || isDataImage(v))) || 'Cover photo must be an image.',
   acceptingOrders: (v) => typeof v === 'boolean' || 'Invalid value.',
   closedOn: (v) => v === '' || /^\d{4}-\d\d-\d\d$/.test(v) || 'Invalid date.',
   hours: (v) => validateSchedule(v) ?? true,

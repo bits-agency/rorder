@@ -7,6 +7,7 @@ const noHorizontalScroll = (page) => page.evaluate(() => document.documentElemen
 test.describe('layout holds from small phones to desktop', () => {
   for (const [name, path] of [
     ['marketing home', '/'],
+    ['pricing', '/pricing'],
     ['signup', '/signup'],
     ['staff login', '/staff/login'],
     ['storefront', '/r/afnah-dutse'],

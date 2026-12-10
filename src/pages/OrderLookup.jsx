@@ -47,7 +47,7 @@ export default function OrderLookup() {
   };
 
   return (
-    <AppShell tenant={tenant} title="Find your order">
+    <AppShell tenant={tenant} title="Find your order" backTo={base || '/'}>
       <div style={{ maxWidth: 480, margin: '20px auto', width: '100%' }}>
         <form className="card" onSubmit={submit} style={{ display: 'grid', gap: 16 }}>
           <Link to={base || '/'} className="muted tiny" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>

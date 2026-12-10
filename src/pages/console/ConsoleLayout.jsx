@@ -75,6 +75,7 @@ export default function ConsoleLayout() {
     <AppShell
       tenant={tenant}
       title={TITLES[section] ?? 'Console'}
+      backTo={section && section !== 'orders' ? `${base}/orders` : undefined}
       bell={{ count: newCount, onClick: () => navigate(`${base}/orders`) }}
       profile={{ name: session.name, subtitle: ROLE_LABELS[session.role] }}
       nav={[

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  BellOff, BellRing, Bike, Check, CircleCheck, Clock, MessageCircle, Palette, PauseCircle,
-  Pencil, Timer, UserRoundCheck, Wallet,
+  BellOff, BellRing, Bike, Check, CircleCheck, Clock, Menu, MessageCircle, Palette, PauseCircle,
+  Pencil, Timer, UserRoundCheck, Wallet, X,
 } from 'lucide-react';
 import { useMutation } from '../api/react';
 import { useDocumentMeta } from '../utils/hooks';
@@ -58,6 +58,7 @@ const FAQ = [
 
 export default function Landing() {
   const [cycle, setCycle] = useState('monthly');
+  const [menuOpen, setMenuOpen] = useState(false);
   useDocumentMeta('rorder: online ordering for restaurants in Nigeria', undefined, '/rorder-logo.png');
   useEffect(() => {
     document.querySelector('meta[name="description"]')?.setAttribute('content', 'Give your restaurant its own ordering link, a loud kitchen screen and rider links. Cash and bank transfer, no commission on orders.');
@@ -69,7 +70,7 @@ export default function Landing() {
       <header className="mk-nav">
         <div className="mk-wrap mk-nav-inner">
           <Link to="/" className="mk-logo" aria-label="rorder home" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-            <img src="/rorder-logo.png" alt="rorder" style={{ height: 38, width: 'auto', borderRadius: 8, objectFit: 'contain' }} />
+            <img src="/rorder-logo.png" alt="rorder" style={{ height: 34, width: 'auto', borderRadius: 8, objectFit: 'contain' }} />
           </Link>
           <nav className="mk-links" aria-label="Sections">
             <a href="#how">How it works</a>
@@ -78,10 +79,29 @@ export default function Landing() {
             <a href="#faq">FAQ</a>
           </nav>
           <div className="mk-nav-cta">
-            <Link to="/staff/login" style={{ color: 'var(--ink-2)', fontWeight: 600, fontSize: '0.92rem', padding: '6px 12px' }}>Sign in</Link>
+            <Link to="/staff/login" className="mk-signin-link">Sign in</Link>
             <Link to="/signup" className="btn btn-primary btn-sm">Start free pilot</Link>
+            <button
+              type="button"
+              className="mk-menu-btn"
+              aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              {menuOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
           </div>
         </div>
+        {menuOpen && (
+          <nav className="mk-mobile-drawer" aria-label="Mobile menu">
+            <a href="#how" onClick={() => setMenuOpen(false)}>How it works</a>
+            <a href="#features" onClick={() => setMenuOpen(false)}>Features</a>
+            <Link to="/pricing" onClick={() => setMenuOpen(false)}>Pricing</Link>
+            <a href="#faq" onClick={() => setMenuOpen(false)}>FAQ</a>
+            <Link to="/staff/login" onClick={() => setMenuOpen(false)}>Sign in</Link>
+            <Link to="/signup" className="btn btn-primary btn-block" onClick={() => setMenuOpen(false)}>Start free pilot</Link>
+          </nav>
+        )}
       </header>
 
       <main id="main" tabIndex={-1}>

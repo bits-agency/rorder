@@ -299,7 +299,7 @@ export default function Storefront() {
       rail={rail}
     >
       <section className="hero">
-        <img src={tenant.heroImage} alt="" />
+        {tenant.heroImage && <img src={tenant.heroImage} alt="" />}
         <div className="hero-body">
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 8, flexWrap: 'wrap' }}>
             {tenant.logo && (

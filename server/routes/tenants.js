@@ -197,7 +197,7 @@ const TENANT_FIELD_VALIDATORS = {
   whatsapp: (v) => v === '' || /^\d{10,15}$/.test(String(v).trim()) || 'WhatsApp number must be digits with the country code, e.g. 2348012345678.',
   brandColor: (v) => isHexColor(v) || 'Use a 6-digit colour code like #f97316.',
   logo: (v) => isTenantImg(v) || 'Logo must be a valid image.',
-  heroImage: (v) => (typeof v === 'string' && isTenantImg(v) && v !== '') || 'Cover photo must be an image.',
+  heroImage: (v) => v === '' || (typeof v === 'string' && isTenantImg(v)) || 'Cover photo must be a valid image.',
   acceptingOrders: (v) => typeof v === 'boolean' || 'Invalid value.',
   closedOn: (v) => v === '' || v === null || /^\d{4}-\d\d-\d\d$/.test(v) || 'Invalid date.',
   hours: (v) => validateSchedule(v) ?? true,
@@ -294,6 +294,12 @@ export function updateTenant(actor, { tenantId, patch }) {
         val = val ? 1 : 0;
       } else if (typeof val === 'string') {
         val = val.trim();
+        if (k === 'customDomain' && val) {
+          const domainTaken = db.prepare('SELECT id FROM tenants WHERE lower(custom_domain) = lower(?) AND id != ?').get(val, tenantId);
+          if (domainTaken) {
+            return fail('CONFLICT', 'This custom domain is already linked to another restaurant.', 'customDomain');
+          }
+        }
       }
       db.prepare(`UPDATE tenants SET ${col} = ? WHERE id = ?`).run(val, tenantId);
     }

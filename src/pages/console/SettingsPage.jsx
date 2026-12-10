@@ -78,19 +78,22 @@ function ProfileTab({ tenant }) {
   });
   const logoRef = useRef(null);
   const coverRef = useRef(null);
+  const [uploading, setUploading] = useState({ logo: false, heroImage: false });
   const set = (k) => (e) => setD((x) => ({ ...x, [k]: e.target.value }));
 
   const pick = (key, maxSide, quality) => async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setUploading((u) => ({ ...u, [key]: true }));
     try {
-      setD((x) => ({ ...x, [key]: undefined }));
       const url = await uploadResizedImage(file, maxSide, quality);
       setD((x) => ({ ...x, [key]: url }));
+      setErrors((prev) => ({ ...prev, [key]: undefined }));
     } catch (err) {
-      setD((x) => ({ ...x, [key]: tenant[key] }));
       setErrors({ [key]: err.message });
+    } finally {
+      setUploading((u) => ({ ...u, [key]: false }));
     }
   };
 
@@ -98,16 +101,16 @@ function ProfileTab({ tenant }) {
 
   return (
     <form className="card" style={{ display: 'grid', gap: 16, maxWidth: 720 }} onSubmit={(e) => { e.preventDefault(); save(d); }} noValidate>
-      <div className="row-wrap" style={{ flexWrap: 'nowrap', gap: 16, alignItems: 'start' }}>
-        <div style={{ display: 'grid', gap: 6, justifyItems: 'center' }}>
-          <button type="button" className="photo-drop" style={{ width: 110, minHeight: 110, borderRadius: '50%' }} onClick={() => logoRef.current?.click()} aria-label="Choose a logo">
-            {d.logo ? <img src={d.logo} alt="Logo" /> : <span><ImagePlus size={22} /><br />Logo</span>}
+      <div className="form-split">
+        <div style={{ display: 'grid', gap: 6, justifyItems: 'center', flex: 'none' }}>
+          <button type="button" className="photo-drop" style={{ width: 96, minHeight: 96, height: 96, borderRadius: '50%' }} onClick={() => logoRef.current?.click()} aria-label="Choose a logo">
+            {d.logo ? <img src={d.logo} alt="Logo" /> : <span><ImagePlus size={20} /><br />Logo</span>}
           </button>
           <input ref={logoRef} type="file" accept="image/*" hidden onChange={pick('logo', 256, 0.85)} />
           {d.logo && <button type="button" className="link-btn tiny" onClick={() => setD((x) => ({ ...x, logo: '' }))}>Remove</button>}
           <FieldError errors={errors} name="logo" />
         </div>
-        <div style={{ display: 'grid', gap: 12, flex: 1, minWidth: 0 }}>
+        <div style={{ display: 'grid', gap: 12, flex: 1, minWidth: 0, width: '100%' }}>
           <label className="field"><span>Restaurant name</span><input className="input" value={d.name} onChange={set('name')} /><FieldError errors={errors} name="name" /></label>
           <label className="field"><span>City</span><input className="input" value={d.city} onChange={set('city')} /><FieldError errors={errors} name="city" /></label>
         </div>
@@ -122,11 +125,29 @@ function ProfileTab({ tenant }) {
       </label>
 
       <div style={{ display: 'grid', gap: 8 }}>
-        <span className="tiny"><b>Cover photo</b> shown at the top of your storefront</span>
-        <button type="button" className="cover-drop" onClick={() => coverRef.current?.click()} aria-label="Choose a cover photo">
-          {d.heroImage ? <img src={d.heroImage} alt="Cover" /> : <span>Add cover photo</span>}
+        <div className="row-wrap" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <span className="tiny"><b>Storefront cover photo</b> — shown behind your storefront header</span>
+          <div className="row-wrap" style={{ gap: 8 }}>
+            <button type="button" className="btn btn-outline btn-sm" disabled={uploading.heroImage} onClick={() => coverRef.current?.click()}>
+              <ImagePlus size={14} /> {uploading.heroImage ? 'Uploading…' : d.heroImage ? 'Change cover photo' : 'Upload cover photo'}
+            </button>
+            {d.heroImage && (
+              <button type="button" className="link-btn tiny" onClick={() => setD((x) => ({ ...x, heroImage: '' }))}>Remove</button>
+            )}
+          </div>
+        </div>
+        <button type="button" className="cover-drop" disabled={uploading.heroImage} onClick={() => coverRef.current?.click()}>
+          {d.heroImage ? (
+            <>
+              <img src={d.heroImage} alt="" />
+              <span className="cover-drop-badge">{uploading.heroImage ? 'Uploading…' : 'Change cover photo'}</span>
+            </>
+          ) : (
+            <span><ImagePlus size={20} style={{ verticalAlign: -4, marginRight: 6 }} />{uploading.heroImage ? 'Uploading…' : 'Add storefront cover photo'}</span>
+          )}
         </button>
         <input ref={coverRef} type="file" accept="image/*" hidden onChange={pick('heroImage', 1200, 0.7)} />
+        <span className="tiny muted">Recommended landscape image (1200×500 or wider). Click Save changes below to publish it to your storefront.</span>
         <FieldError errors={errors} name="heroImage" />
       </div>
 
@@ -373,16 +394,25 @@ function DeliveryTab({ tenant }) {
       {deliveryMode === 'zones' && (
         <>
           <div>
-            <div className="row"><b>Delivery areas</b>
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => setZones((z) => [...z, { id: '', name: '', fee: '0' }])}><Plus size={14} /> Add area</button></div>
-            <p className="tiny" style={{ margin: '4px 0 10px' }}>Customers choose their area at checkout and pay that area’s fee. Leave empty to charge one flat fee everywhere.</p>
-            {zones.map((z, i) => (
-              <div key={i} className="row-wrap" style={{ flexWrap: 'nowrap', marginBottom: 8 }}>
-                <input className="input" aria-label="Area name" placeholder="e.g. GRA" value={z.name} onChange={(e) => setZones((all) => all.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
-                <input className="input" style={{ width: 120 }} type="number" min="0" aria-label="Area fee" placeholder="₦ fee" value={z.fee} onChange={(e) => setZones((all) => all.map((x, j) => (j === i ? { ...x, fee: e.target.value } : x)))} />
-                <button type="button" className="icon-btn" aria-label={`Remove ${z.name || 'area'}`} onClick={() => setZones((all) => all.filter((_, j) => j !== i))}><Trash2 size={15} /></button>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <div>
+                <b>Delivery areas &amp; transport prices</b>
+                <p className="tiny" style={{ margin: '2px 0 0' }}>Add each neighbourhood or area you deliver to and its exact delivery fee (₦). Customers pick their area at checkout.</p>
               </div>
-            ))}
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setZones((z) => [...z, { id: '', name: '', fee: '1500' }])}><Plus size={14} /> Add area</button>
+            </div>
+            <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+              {zones.map((z, i) => (
+                <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input className="input" style={{ flex: 1, minWidth: 0 }} aria-label="Area name" placeholder="e.g. Ikeja GRA, Allen, Lekki" value={z.name} onChange={(e) => setZones((all) => all.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+                  <input className="input" style={{ width: 96, flex: 'none' }} type="number" min="0" inputMode="numeric" aria-label="Area fee" placeholder="₦ fee" value={z.fee} onChange={(e) => setZones((all) => all.map((x, j) => (j === i ? { ...x, fee: e.target.value } : x)))} />
+                  <button type="button" className="icon-btn" style={{ flex: 'none' }} aria-label={`Remove ${z.name || 'area'}`} onClick={() => setZones((all) => all.filter((_, j) => j !== i))}><Trash2 size={15} /></button>
+                </div>
+              ))}
+              {zones.length === 0 && (
+                <p className="tiny muted" style={{ margin: 0 }}>No delivery areas added yet — customers will be charged the flat delivery fee below.</p>
+              )}
+            </div>
             <FieldError errors={errors} name="zones" />
           </div>
 

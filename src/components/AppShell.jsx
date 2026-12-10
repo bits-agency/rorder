@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { NavLink } from 'react-router-dom';
-import { Bell, MoreHorizontal, Search, X } from 'lucide-react';
+import { NavLink, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Bell, ChevronRight, MoreHorizontal, Search, X } from 'lucide-react';
 import Modal from './Modal';
 import { themeStyle } from '../utils/color';
 
@@ -9,6 +9,7 @@ import { themeStyle } from '../utils/color';
 export default function AppShell({
   tenant,
   title,
+  backTo,
   nav = [],
   navSecondary = [],
   search,
@@ -17,32 +18,58 @@ export default function AppShell({
   rail,
   children,
 }) {
+  const navigate = useNavigate();
   const themed = tenant ? themeStyle(tenant.brandColor) : undefined;
   const [showMore, setShowMore] = useState(false);
+  const mobilePrimary = nav.length > 4 ? nav.slice(0, 4) : nav;
+  const mobileMoreItems = [...(nav.length > 4 ? nav.slice(4) : []), ...navSecondary];
 
   return (
     <div className={`frame${rail ? ' has-rail' : ''}`} style={themed}>
       <a href="#main" className="skip-link">Skip to content</a>
       <header className="topbar">
-        <div className="logo">
-          <span className="logo-mark" aria-hidden="true" style={{ overflow: 'hidden' }}>
-            {tenant?.logo ? (
-              <img src={tenant.logo} alt="" className="logo-img" />
-            ) : (
-              <img src="/rorder-logo.png" alt="rorder" className="logo-img" style={{ objectFit: 'contain' }} />
+        <div className="topbar-brand-row">
+          {backTo && (
+            <button
+              type="button"
+              className="icon-btn mobile-back-btn"
+              onClick={() => (backTo === -1 ? navigate(-1) : navigate(backTo))}
+              aria-label="Go back"
+            >
+              <ArrowLeft size={18} />
+            </button>
+          )}
+          <div className="logo">
+            <span className="logo-mark" aria-hidden="true" style={{ overflow: 'hidden' }}>
+              {tenant?.logo ? (
+                <img src={tenant.logo} alt="" className="logo-img" />
+              ) : (
+                <img src="/rorder-logo.png" alt="rorder" className="logo-img" style={{ objectFit: 'contain' }} />
+              )}
+            </span>
+            <span className="logo-text">
+              {tenant ? tenant.name : 'rorder'}
+              <small>{tenant ? tenant.city : 'Food ordering platform'}</small>
+            </span>
+          </div>
+          <div className="mobile-header-actions">
+            {bell && (
+              <button className="icon-btn" onClick={bell.onClick} aria-label={bell.count > 0 ? `Notifications, ${bell.count} new` : 'Notifications'}>
+                <Bell size={18} />
+                {bell.count > 0 && <span className="dot">{bell.count}</span>}
+              </button>
             )}
-          </span>
-          <span>
-            {tenant ? tenant.name : 'rorder'}
-            <small>{tenant ? tenant.city : 'Food ordering platform'}</small>
-          </span>
+            {profile && (
+              <span className="avatar" aria-hidden="true">{profile.name.slice(0, 1).toUpperCase()}</span>
+            )}
+          </div>
         </div>
 
         <div className="topbar-pill">
           <h1>{title}</h1>
           {search && (
             <label className="searchbar">
-              <Search size={18} aria-hidden="true" />
+              <Search size={17} aria-hidden="true" />
               <input
                 type="search"
                 aria-label={search.placeholder}
@@ -65,14 +92,14 @@ export default function AppShell({
             </label>
           )}
           {bell && (
-            <button className="icon-btn" onClick={bell.onClick} aria-label={bell.count > 0 ? `Notifications, ${bell.count} new` : 'Notifications'} style={search ? undefined : { marginLeft: 'auto' }}>
+            <button className="icon-btn desktop-only-action" onClick={bell.onClick} aria-label={bell.count > 0 ? `Notifications, ${bell.count} new` : 'Notifications'} style={search ? undefined : { marginLeft: 'auto' }}>
               <Bell size={19} />
               {bell.count > 0 && <span className="dot">{bell.count}</span>}
             </button>
           )}
           {profile && (
-            <div className="profile" style={!search && !bell ? { marginLeft: 'auto' } : undefined}>
-              <span className="avatar">{profile.name.slice(0, 1)}</span>
+            <div className="profile desktop-only-action" style={!search && !bell ? { marginLeft: 'auto' } : undefined}>
+              <span className="avatar">{profile.name.slice(0, 1).toUpperCase()}</span>
               <div>
                 <b>{profile.name}</b>
                 <small>{profile.subtitle}</small>
@@ -90,7 +117,7 @@ export default function AppShell({
 
       {/* Mobile Footer Navigation Bar */}
       <nav className="mobile-bottom-bar" aria-label="Mobile Navigation">
-        {nav.map(({ to, onClick, icon: Icon, label, end, badge, active }) =>
+        {mobilePrimary.map(({ to, onClick, icon: Icon, label, end, badge, active }) =>
           to ? (
             <NavLink
               key={label}
@@ -120,7 +147,7 @@ export default function AppShell({
           ),
         )}
 
-        {navSecondary.length > 0 && (
+        {mobileMoreItems.length > 0 && (
           <button
             type="button"
             onClick={() => setShowMore(true)}
@@ -136,33 +163,38 @@ export default function AppShell({
 
       {/* More Options Modal for Mobile */}
       {showMore && (
-        <Modal label="More navigation options" onClose={() => setShowMore(false)} width={380}>
-          <div style={{ display: 'grid', gap: 8, padding: 4 }}>
-            <h2 style={{ fontSize: '1.05rem', marginBottom: 4 }}>Quick Navigation</h2>
-            {navSecondary.map(({ to, onClick, icon: Icon, label, badge }) =>
+        <Modal label="More navigation options" onClose={() => setShowMore(false)} width={380} className="more-sheet">
+          <div className="more-sheet-head">
+            <h2>More</h2>
+            <button type="button" className="icon-btn" onClick={() => setShowMore(false)} aria-label="Close menu">
+              <X size={18} />
+            </button>
+          </div>
+          <div className="more-sheet-list">
+            {mobileMoreItems.map(({ to, onClick, icon: Icon, label, badge }) =>
               to ? (
                 <NavLink
                   key={label}
                   to={to}
                   onClick={() => setShowMore(false)}
-                  className={({ isActive }) => `btn btn-block ${isActive ? 'btn-primary' : 'btn-light'}`}
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 12, padding: '11px 16px', fontSize: '0.9rem' }}
+                  className={({ isActive }) => `more-sheet-item${isActive ? ' active' : ''}`}
                 >
-                  <Icon size={18} />
-                  <span style={{ flex: 1, textAlign: 'left' }}>{label}</span>
+                  <span className="more-sheet-icon"><Icon size={18} /></span>
+                  <span className="more-sheet-label">{label}</span>
                   {badge && <span className="dot" />}
+                  <ChevronRight size={16} className="more-sheet-chevron" aria-hidden="true" />
                 </NavLink>
               ) : (
                 <button
                   key={label}
                   type="button"
                   onClick={() => { setShowMore(false); onClick?.(); }}
-                  className="btn btn-light btn-block"
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 12, padding: '11px 16px', fontSize: '0.9rem', color: label === 'Sign out' ? 'var(--bad, #dc2626)' : undefined }}
+                  className={`more-sheet-item${label === 'Sign out' ? ' danger' : ''}`}
                 >
-                  <Icon size={18} />
-                  <span style={{ flex: 1, textAlign: 'left' }}>{label}</span>
+                  <span className="more-sheet-icon"><Icon size={18} /></span>
+                  <span className="more-sheet-label">{label}</span>
                   {badge && <span className="dot" />}
+                  <ChevronRight size={16} className="more-sheet-chevron" aria-hidden="true" />
                 </button>
               ),
             )}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, MessageCircle, X } from 'lucide-react';
+import { Check, Menu, MessageCircle, X } from 'lucide-react';
 import { BILLING_CYCLES, PLANS, calculateSavings, getPlanPrice } from '../data/plans';
 import { SITE } from '../data/site';
 import { formatNaira } from '../utils/pricing';
@@ -38,6 +38,7 @@ const PRICING_FAQS = [
 
 export default function PricingPage() {
   const [cycle, setCycle] = useState('monthly'); // 'monthly' | 'half_yearly' | 'yearly'
+  const [menuOpen, setMenuOpen] = useState(false);
   useDocumentMeta('Pricing & Plans (0% Commission) · rorder by BAMIETECH', undefined, '/rorder-logo.png');
 
   const waLink = (text) => `https://wa.me/${SITE.whatsapp}?text=${encodeURIComponent(text)}`;
@@ -50,7 +51,7 @@ export default function PricingPage() {
       <header className="mk-nav">
         <div className="mk-wrap mk-nav-inner">
           <Link to="/" className="mk-logo" aria-label="rorder home" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-            <img src="/rorder-logo.png" alt="rorder" style={{ height: 38, width: 'auto', borderRadius: 8, objectFit: 'contain' }} />
+            <img src="/rorder-logo.png" alt="rorder" style={{ height: 34, width: 'auto', borderRadius: 8, objectFit: 'contain' }} />
           </Link>
           <nav className="mk-links" aria-label="Sections">
             <Link to="/#how">How it works</Link>
@@ -59,10 +60,29 @@ export default function PricingPage() {
             <a href="#faq">FAQ</a>
           </nav>
           <div className="mk-nav-cta">
-            <Link to="/staff/login" style={{ color: 'var(--ink-2)', fontWeight: 600, fontSize: '0.92rem', padding: '6px 12px' }}>Sign in</Link>
+            <Link to="/staff/login" className="mk-signin-link">Sign in</Link>
             <Link to="/signup" className="btn btn-primary btn-sm">Start free pilot</Link>
+            <button
+              type="button"
+              className="mk-menu-btn"
+              aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              {menuOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
           </div>
         </div>
+        {menuOpen && (
+          <nav className="mk-mobile-drawer" aria-label="Mobile menu">
+            <Link to="/#how" onClick={() => setMenuOpen(false)}>How it works</Link>
+            <Link to="/#features" onClick={() => setMenuOpen(false)}>Features</Link>
+            <Link to="/pricing" onClick={() => setMenuOpen(false)} style={{ color: 'var(--brand-strong)', fontWeight: 700 }}>Pricing</Link>
+            <a href="#faq" onClick={() => setMenuOpen(false)}>FAQ</a>
+            <Link to="/staff/login" onClick={() => setMenuOpen(false)}>Sign in</Link>
+            <Link to="/signup" className="btn btn-primary btn-block" onClick={() => setMenuOpen(false)}>Start free pilot</Link>
+          </nav>
+        )}
       </header>
 
       <main id="main" tabIndex={-1}>

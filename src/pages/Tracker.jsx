@@ -268,7 +268,7 @@ export default function Tracker() {
   );
 
   return (
-    <AppShell tenant={tenant} title="Order tracking" nav={nav} rail={rail}>
+    <AppShell tenant={tenant} title="Order tracking" backTo={base || '/'} nav={nav} rail={rail}>
       <section className="card" style={{ display: 'grid', gap: 6 }} aria-live="polite">
         {ended ? (
           <>

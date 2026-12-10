@@ -474,4 +474,48 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
     expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
     sseAbort.abort();
   });
+
+  it('ISOLATION/COVER: unauth updateMenuItem returns 401, blocks customDomain hijacking, and updates storefront cover photo', async () => {
+    const item = handlers.getMenu('t-afnah').items[0];
+    const unauthMenu = await postApi('updateMenuItem', { itemId: item.id, patch: { isAvailable: false } });
+    expect(unauthMenu.status).toBe(401);
+    expect(unauthMenu.json.code).toBe('UNAUTHORIZED');
+
+    // Tenant A claims a custom domain; Tenant B cannot hijack it
+    const claimA = await postApi('updateTenant', {
+      tenantId: 't-afnah',
+      patch: { customDomain: 'order.afnah-unique.ng' },
+    }, { cookie: ownerCookie });
+    expect(claimA.status).toBe(200);
+
+    const mamaLogin = await postApi('login', { email: 'manager@mamaput.ng', password: 'mamaput-demo' });
+    const mamaCookie = mamaLogin.headers.get('set-cookie')?.split(';')[0] || '';
+    const hijackB = await postApi('updateTenant', {
+      tenantId: 't-mamaput',
+      patch: { customDomain: 'order.afnah-unique.ng' },
+    }, { cookie: mamaCookie });
+    expect(hijackB.status).toBe(409);
+    expect(hijackB.json.code).toBe('CONFLICT');
+
+    // Tenant A cannot edit Tenant B's cover photo; Tenant A can edit & clear its own cover photo
+    const crossCover = await postApi('updateTenant', {
+      tenantId: 't-mamaput',
+      patch: { heroImage: '/uploads/stolen.png' },
+    }, { cookie: ownerCookie });
+    expect(crossCover.status).toBe(403);
+
+    const ownCover = await postApi('updateTenant', {
+      tenantId: 't-afnah',
+      patch: { heroImage: '/uploads/new-cover.jpg' },
+    }, { cookie: ownerCookie });
+    expect(ownCover.status).toBe(200);
+    expect(handlers.getTenantBySlug('afnah-dutse').tenant.heroImage).toBe('/uploads/new-cover.jpg');
+
+    const clearCover = await postApi('updateTenant', {
+      tenantId: 't-afnah',
+      patch: { heroImage: '' },
+    }, { cookie: ownerCookie });
+    expect(clearCover.status).toBe(200);
+    expect(handlers.getTenantBySlug('afnah-dutse').tenant.heroImage).toBe('');
+  });
 });
