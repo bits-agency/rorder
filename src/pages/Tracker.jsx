@@ -22,7 +22,7 @@ const STEP_META = {
 
 export default function Tracker() {
   const { tenant, basePath } = useOutletContext();
-  const base = basePath ?? `/restaurant/${tenant.slug}`;
+  const base = basePath ?? `/${tenant.slug}`;
   const { token } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();

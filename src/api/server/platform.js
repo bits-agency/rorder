@@ -1,10 +1,10 @@
 import { TENANT_DEFAULTS, week } from '../../data/tenants';
 import { PHONE_PATTERN, phoneDigits } from '../../utils/pricing';
+import { resolveUniqueSlug } from '../../utils/slugs';
 import { isClosed } from '../../utils/orders';
-import { actorOf, authorize, fail, hitLimit, isStr, ok, slugify, uid } from './util';
+import { actorOf, authorize, fail, hitLimit, isStr, ok, uid } from './util';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const RESERVED_SLUGS = new Set(['admin', 'api', 'app', 'www', 'staff', 'platform', 'rider', 'r', 'o', 'signup', 'restaurants', 'login', 'static', 'assets']);
 const TRIAL_MS = 30 * 24 * 60 * 60 * 1000;
 const PLATFORM = ['platform_admin', 'super_admin', 'operations_onboarding', 'support_agent'];
 const SUPER_ONLY = ['platform_admin', 'super_admin'];
@@ -89,14 +89,8 @@ export function setTenantPlan(db, actor, { tenantId, plan }, now) {
 
 // ── Self-serve signup (also used by platform admins to create a restaurant) ───────────
 
-function uniqueSlug(db, base) {
-  let slug = base || 'restaurant';
-  let n = 2;
-  while (RESERVED_SLUGS.has(slug) || db.tenants.some((t) => t.slug === slug)) {
-    slug = `${base}-${n}`;
-    n += 1;
-  }
-  return slug;
+function uniqueSlug(db, name) {
+  return resolveUniqueSlug(name, (candidate) => db.tenants.some((t) => t.slug.toLowerCase() === candidate));
 }
 
 function uniqueCode(db, name) {
@@ -123,7 +117,7 @@ export function signupTenant(db, actor, { ownerName, email, password, restaurant
   if (!PHONE_PATTERN.test(String(phone ?? '').trim())) return [db, fail('VALIDATION', 'Enter a valid phone number.', 'phone')];
 
   const name = restaurantName.trim();
-  const slug = uniqueSlug(db, slugify(name));
+  const slug = uniqueSlug(db, name);
   const tenant = {
     ...TENANT_DEFAULTS,
     id: `t-${uid()}`,

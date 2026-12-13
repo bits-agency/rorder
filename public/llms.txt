@@ -11,7 +11,7 @@ Roder (`https://roder.com.ng`) gives any restaurant, grill, bakery, lounge, or c
 - Roder does **not** require expensive POS hardware; it runs on any phone, tablet, or laptop browser.
 
 ## Transparent Pricing (Nigeria — 0% Commission Forever)
-- **Free Pilot:** ₦0 (first 25 orders 100% free, 1 owner login, branded link `roder.com.ng/r/your-restaurant`, KDS + audio alerts, Cash & Bank Transfer, WhatsApp rider links).
+- **Free Pilot:** ₦0 (first 25 orders 100% free, 1 owner login, branded link `roder.com.ng/your-restaurant`, KDS + audio alerts, Cash & Bank Transfer, WhatsApp rider links).
 - **Growth Plan:** ₦15,000/month (unlimited monthly orders, up to 3 staff logins, dedicated subdomain `name.roder.com.ng`, rider cash reconciliation, sales & CSV reports). Save 15% on 6 months (₦76,500) or 25% yearly (₦135,000).
 - **Enterprise Plan:** ₦35,000/month (unlimited orders & staff logins, full custom domain, multi-station KDS, VIP onboarding). Save 15% (₦178,500) or 25% yearly (₦315,000).
 

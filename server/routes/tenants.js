@@ -5,6 +5,7 @@ import { verifyOwnerNin } from '../kyc.js';
 import { PHONE_PATTERN } from '../../src/utils/pricing.js';
 import { validateSchedule } from '../../src/utils/hours.js';
 import { isHexColor } from '../../src/utils/color.js';
+import { isReservedSlug } from '../../src/utils/slugs.js';
 import { authorize, canBillRole, fail, isPlatformActor, isTenantImg, isTenantInt, isTenantStr, ok } from './utils.js';
 
 export const DEFAULT_WEEKLY_HOURS = {
@@ -27,7 +28,12 @@ export function getTenantHours(tenantId) {
 }
 
 export function getTenantBySlug(slug) {
-  const t = db.prepare('SELECT * FROM tenants WHERE slug = ? OR custom_domain = ?').get(slug, slug);
+  const clean = typeof slug === 'string' ? slug.trim().toLowerCase() : '';
+  if (!clean || clean.length > 253) return fail('NOT_FOUND', 'Restaurant not found.');
+  // Block reserved platform words from ever resolving as a tenant slug (custom domains contain a dot).
+  if (!clean.includes('.') && isReservedSlug(clean)) return fail('NOT_FOUND', 'Restaurant not found.');
+
+  const t = db.prepare('SELECT * FROM tenants WHERE lower(slug) = ? OR lower(custom_domain) = ?').get(clean, clean);
   if (!t) return fail('NOT_FOUND', 'Restaurant not found.');
 
   const hours = getTenantHours(t.id);

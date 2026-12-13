@@ -39,7 +39,7 @@ export default function MyOrders({ tenant, tokens, onClose, onNavigate }) {
           {orders.map((o) => (
             <Link
               key={o.token}
-              to={`/restaurant/${tenant.slug}/order/${o.token}`}
+              to={`/${tenant.slug}/order/${o.token}`}
               onClick={(e) => {
                 if (onNavigate) {
                   e.preventDefault();

@@ -8,7 +8,9 @@ import * as handlers from './handlers.js';
 import { verifyPaystackWebhook } from './paystack.js';
 import { getUploadsDir, uploadImage } from './cloudinary.js';
 import { db, withTransaction } from './db.js';
-import { buildSeoHead, buildSitemapXml, injectSeoIntoHtml } from './seo.js';
+import { buildSeoHead, buildSitemapXml, injectSeoIntoHtml, resolveSpaStatus } from './seo.js';
+import { isValidTenantSlug } from '../src/utils/slugs.js';
+import { detectTenantHost } from '../src/utils/domain.js';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const distDir = resolve(__dirname, '..', 'dist');
@@ -211,6 +213,23 @@ export function createAppServer() {
       res.writeHead(301, { Location: target, 'Cache-Control': 'public, max-age=86400' });
       res.end();
       return;
+    }
+
+    // Permanent 301 redirect from legacy /r/:slug/* and /restaurant/:slug/* -> /:slug/*
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const legacyMatch = url.pathname.match(/^\/(?:r|restaurant)\/([^/]+)(\/.*)?$/i);
+      if (legacyMatch) {
+        const legacySlug = legacyMatch[1].toLowerCase();
+        if (isValidTenantSlug(legacySlug)) {
+          const rest = legacyMatch[2] || '';
+          res.writeHead(301, {
+            Location: `/${encodeURIComponent(legacySlug)}${rest}${url.search}`,
+            'Cache-Control': 'public, max-age=86400',
+          });
+          res.end();
+          return;
+        }
+      }
     }
 
     // Dynamic XML Sitemap: GET /sitemap.xml or /api/sitemap
@@ -557,10 +576,12 @@ export function createAppServer() {
       const indexPath = join(distDir, 'index.html');
       if (existsSync(indexPath)) {
         try {
+          const isTenantHost = !!detectTenantHost(reqHostLower, process.env.VITE_PLATFORM_HOST);
+          const statusCode = resolveSpaStatus({ pathname: url.pathname, isTenantHost, db });
           const rawHtml = readFileSync(indexPath, 'utf8');
-          const seoHead = buildSeoHead({ pathname: url.pathname, db });
+          const seoHead = buildSeoHead({ pathname: url.pathname, db, statusCode });
           const rendered = injectSeoIntoHtml(rawHtml, seoHead);
-          res.writeHead(200, {
+          res.writeHead(statusCode, {
             'Content-Type': 'text/html; charset=utf-8',
             'Cache-Control': 'public, max-age=0, must-revalidate',
           });

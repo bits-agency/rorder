@@ -86,7 +86,7 @@ export default function ConsoleLayout() {
       navSecondary={[
         ...(isManager ? [{ to: `${base}/riders`, icon: Bike, label: 'Riders' }] : []),
         ...(isOwner ? [{ to: `${base}/team`, icon: UsersRound, label: 'Team' }, { to: `${base}/billing`, icon: CreditCard, label: 'Plan and billing' }] : []),
-        { to: `/restaurant/${tenant.slug}`, icon: ExternalLink, label: 'View storefront' },
+        { to: `/${tenant.slug}`, icon: ExternalLink, label: 'View storefront' },
         ...(isPlatformStaff(session.role) ? [{ to: '/platform', icon: ShieldCheck, label: 'Platform' }] : []),
         { icon: LogOut, label: 'Sign out', onClick: signOut },
       ]}

@@ -1,5 +1,6 @@
 import { LOCATIONS, getLocationBySlug } from '../src/data/locations.js';
 import { PLANS } from '../src/data/plans.js';
+import { isValidTenantSlug } from '../src/utils/slugs.js';
 
 function getBaseUrl() {
   return (process.env.APP_BASE_URL || 'https://roder.com.ng').replace(/\/+$/, '');
@@ -185,7 +186,43 @@ function renderHeadTags({ title, description, canonical, ogImage, ogType = 'webs
   return lines.join('\n    ');
 }
 
-export function buildSeoHead({ pathname, db }) {
+const STATIC_PLATFORM_ROUTES = new Set([
+  '/', '/admin', '/about', '/pricing', '/signup', '/privacy', '/terms', '/restaurants', '/platform',
+  '/staff/login', '/staff/forgot-password', '/staff/reset-password',
+]);
+
+export function resolveSpaStatus({ pathname, isTenantHost = false, db }) {
+  const cleanPath = (pathname || '/').replace(/\/+$/, '') || '/';
+  if (isTenantHost) {
+    if (cleanPath === '/' || cleanPath === '/track' || cleanPath === '/staff' || /^\/order\/[^/]+$/.test(cleanPath)) {
+      return 200;
+    }
+  }
+  if (STATIC_PLATFORM_ROUTES.has(cleanPath)) return 200;
+  if (/^\/rider\/[^/]+$/.test(cleanPath)) return 200;
+  if (/^\/staff\/([a-z0-9-]+)(?:\/.*)?$/i.test(cleanPath)) {
+    const slug = cleanPath.split('/')[2]?.toLowerCase();
+    return isValidTenantSlug(slug) ? 200 : 404;
+  }
+  const locMatch = cleanPath.match(/^\/locations\/([a-z0-9-]+)$/i);
+  if (locMatch) return getLocationBySlug(locMatch[1]) ? 200 : 404;
+
+  const tenantPathMatch = cleanPath.match(/^\/([a-z0-9-]+)(?:\/(track|staff|order\/[^/]+))?$/i);
+  if (tenantPathMatch) {
+    const slug = tenantPathMatch[1].toLowerCase();
+    if (!isValidTenantSlug(slug)) return 404;
+    if (!db) return 200;
+    try {
+      const exists = db.prepare('SELECT 1 FROM tenants WHERE lower(slug) = ? LIMIT 1').get(slug);
+      return exists ? 200 : 404;
+    } catch {
+      return 200;
+    }
+  }
+  return 404;
+}
+
+export function buildSeoHead({ pathname, db, statusCode = 200 }) {
   const baseUrl = getBaseUrl();
   const cleanPath = (pathname || '/').replace(/\/+$/, '') || '/';
 
@@ -195,11 +232,20 @@ export function buildSeoHead({ pathname, db }) {
     cleanPath.startsWith('/platform') ||
     cleanPath.startsWith('/staff') ||
     cleanPath.startsWith('/rider') ||
-    /\/(?:r|restaurant)\/[^/]+\/(?:order|staff|track)/.test(cleanPath)
+    /^\/(?:(?:r|restaurant)\/)?[^/]+\/(?:order|staff|track)(?:\/|$)/i.test(cleanPath)
   ) {
     return renderHeadTags({
       title: 'Roder — Restaurant Console',
       description: 'Private restaurant and platform management console on Roder.',
+      canonical: `${baseUrl}${cleanPath}`,
+      noindex: true,
+    });
+  }
+
+  if (statusCode === 404) {
+    return renderHeadTags({
+      title: 'Page Not Found — Roder (roder.com.ng)',
+      description: 'The page or restaurant you requested could not be found on Roder.',
       canonical: `${baseUrl}${cleanPath}`,
       noindex: true,
     });
@@ -337,13 +383,13 @@ export function buildSeoHead({ pathname, db }) {
     }
   }
 
-  const tenantMatch = cleanPath.match(/^\/(?:r|restaurant)\/([a-z0-9-]+)$/i);
-  if (tenantMatch && db) {
+  const tenantMatch = cleanPath.match(/^\/(?:(?:r|restaurant)\/)?([a-z0-9-]+)$/i);
+  if (tenantMatch && isValidTenantSlug(tenantMatch[1]) && db) {
     try {
       const slug = tenantMatch[1].toLowerCase();
       const t = db.prepare("SELECT slug, name, city, tagline, address, phone, hero_image, cuisines FROM tenants WHERE lower(slug) = ? AND status = 'active' LIMIT 1").get(slug);
       if (t) {
-        const canonical = `${baseUrl}/restaurant/${encodeURIComponent(t.slug)}`;
+        const canonical = `${baseUrl}/${encodeURIComponent(t.slug)}`;
         const title = `Order Online from ${t.name} (${t.city}) — Direct Menu | Roder`;
         const desc = t.tagline || `Order fresh meals directly from ${t.name} in ${t.city} for delivery or pickup on Roder.`;
         const ogImage = optimizeOgImage(t.hero_image, baseUrl);
@@ -423,7 +469,7 @@ export function buildSitemapXml(db) {
       for (const t of tenants) {
         const lm = t.created_at ? new Date(t.created_at).toISOString().slice(0, 10) : today;
         urls.push({
-          loc: `${baseUrl}/restaurant/${encodeURIComponent(t.slug)}`,
+          loc: `${baseUrl}/${encodeURIComponent(t.slug)}`,
           lastmod: lm,
           changefreq: 'daily',
           priority: '0.75',

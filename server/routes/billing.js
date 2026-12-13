@@ -3,6 +3,7 @@ import { db, withTransaction } from '../db.js';
 import { verifyPaystackTransaction } from '../paystack.js';
 import { sendWelcomeEmail } from '../email.js';
 import { PHONE_PATTERN } from '../../src/utils/pricing.js';
+import { resolveUniqueSlug } from '../../src/utils/slugs.js';
 import { authorize, fail, getPlanPrice, hashPassword, hashToken, isPlatformActor, normalizePlanId, ok, PLANS } from './utils.js';
 
 export function getBillingInfo(actor, { tenantId }) {
@@ -103,11 +104,11 @@ export function signupTenant(actor, { ownerName, email, password, restaurantName
     const staffExists = db.prepare('SELECT id FROM staff WHERE lower(email) = ?').get(cleanEmail);
     if (staffExists) return fail('CONFLICT', 'An account with this email already exists. Sign in instead.', 'email');
 
-    let slug = rName.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 40);
-    if (!slug) slug = 'restaurant-' + randomBytes(3).toString('hex');
-
-    const slugExists = db.prepare('SELECT id FROM tenants WHERE slug = ?').get(slug);
-    if (slugExists) slug = `${slug}-${randomBytes(2).toString('hex')}`;
+    const slug = resolveUniqueSlug(
+      rName,
+      (candidate) => !!db.prepare('SELECT id FROM tenants WHERE lower(slug) = ?').get(candidate),
+      () => randomBytes(2).toString('hex')
+    );
 
     const tenantId = `t-${randomBytes(4).toString('hex')}`;
     let code = (rName.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'RST').padEnd(3, 'X');

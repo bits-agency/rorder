@@ -3,6 +3,7 @@ import { db, withTransaction } from '../db.js';
 import { realtime } from '../realtime.js';
 import { sendWelcomeEmail, sendTestEmail as sendTestEmailService, listEmailLogs as listEmailLogsService, sendSubscriptionExpiryEmail } from '../email.js';
 import { PHONE_PATTERN, phoneDigits } from '../../src/utils/pricing.js';
+import { isReservedSlug, slugifyName } from '../../src/utils/slugs.js';
 import { canBillRole, DAY_MS, fail, hashPassword, hitRateLimit, isPlatformActor, isSuperAdminRole, isTenantStr, normalizePlanId, ok, PLATFORM_ROLES } from './utils.js';
 
 export function listTenantStats(actor) {
@@ -125,7 +126,9 @@ export function createTenant(actor, { name, city, phone, ownerName, email, passw
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) return fail('VALIDATION', 'Enter a valid email.', 'email');
   if (!password || String(password).length < 8) return fail('VALIDATION', 'Password must be at least 8 characters.', 'password');
 
-  const slug = name.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 40) || `restaurant-${randomBytes(3).toString('hex')}`;
+  let slug = slugifyName(name);
+  if (!slug || slug.length < 2) slug = `restaurant-${randomBytes(3).toString('hex')}`;
+  if (isReservedSlug(slug)) slug = `${slug.slice(0, 32)}-kitchen`;
   const selectedPlan = normalizePlanId(plan) || 'free';
   const selectedCycle = cycle || 'monthly';
   const durationDays = selectedCycle === 'yearly' ? 365 : selectedCycle === 'half_yearly' ? 180 : 30;
@@ -133,7 +136,7 @@ export function createTenant(actor, { name, city, phone, ownerName, email, passw
   const renewsAt = new Date(now + durationDays * 86400000).toISOString();
 
   const created = withTransaction(() => {
-    const exists = db.prepare('SELECT id FROM tenants WHERE slug = ?').get(slug);
+    const exists = db.prepare('SELECT id FROM tenants WHERE lower(slug) = ?').get(slug);
     if (exists) return fail('CONFLICT', 'A restaurant with a similar name already exists.', 'name');
 
     const staffExists = db.prepare('SELECT id FROM staff WHERE lower(email) = ?').get(cleanEmail);

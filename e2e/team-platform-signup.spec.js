@@ -130,7 +130,7 @@ test.describe('self-serve signup', () => {
     await page.getByLabel('Password (min 8 characters)').fill('longenough1');
     await page.getByRole('button', { name: 'Continue to Step 2' }).click();
     await page.getByLabel('Restaurant name').fill('Zainab Kitchen');
-    await expect(page.getByText('/restaurant/zainab-kitchen')).toBeVisible();
+    await expect(page.getByText('roder.com.ng/zainab-kitchen')).toBeVisible();
     await page.getByLabel('City & State').fill('Dutse');
     await page.getByLabel('Phone / WhatsApp number').fill('+234 803 111 0000');
     await page.getByRole('button', { name: 'Launch My Restaurant' }).click();

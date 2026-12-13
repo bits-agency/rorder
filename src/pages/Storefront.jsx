@@ -21,7 +21,7 @@ const prefersReducedMotion = () => window.matchMedia?.('(prefers-reduced-motion:
 
 export default function Storefront() {
   const { tenant, basePath } = useOutletContext();
-  const base = basePath ?? `/restaurant/${tenant.slug}`;
+  const base = basePath ?? `/${tenant.slug}`;
   const navigate = useNavigate();
   const railRef = useRef(null);
   useDocumentMeta(`${tenant.name} · Order online`, tenant.brandColor, tenant.logo);

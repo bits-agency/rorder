@@ -17,6 +17,9 @@ Disallow: /api/
 Disallow: /events
 Disallow: /r/*/order/
 Disallow: /restaurant/*/order/
+Disallow: /*/order/
+Disallow: /*/staff
+Disallow: /*/track
 
 User-agent: GPTBot
 Allow: /

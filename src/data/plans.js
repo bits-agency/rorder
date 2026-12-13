@@ -16,7 +16,7 @@ export const PLANS = [
     tagline: 'Best for new kitchens and small food spots launching online.',
     orderCap: FREEMIUM_ORDER_CAP,
     staffCap: FREEMIUM_STAFF_CAP,
-    domainType: 'roder.com.ng/r/your-restaurant',
+    domainType: 'roder.com.ng/your-restaurant',
     prices: {
       monthly: 0,
       half_yearly: 0,
@@ -24,7 +24,7 @@ export const PLANS = [
     },
     features: [
       { text: 'Up to 25 orders total', included: true },
-      { text: 'Branded ordering page (roder.com.ng/r/name)', included: true },
+      { text: 'Branded ordering page (roder.com.ng/name)', included: true },
       { text: 'Live Kitchen Display (KDS) & audio chime', included: true },
       { text: 'Cash on delivery & manual bank transfer', included: true },
       { text: '1 Owner staff login', included: true },

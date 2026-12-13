@@ -203,7 +203,7 @@ const APP_BASE_URL = (process.env.APP_BASE_URL || 'https://roder.com.ng').replac
  */
 export async function sendWelcomeEmail({ to, ownerName, restaurantName, slug, tempPassword }) {
   const safeSlug = encodeURIComponent(String(slug || ''));
-  const storeUrl = `${APP_BASE_URL}/restaurant/${safeSlug}`;
+  const storeUrl = `${APP_BASE_URL}/${safeSlug}`;
   const loginUrl = `${APP_BASE_URL}/staff/login`;
 
   const html = emailShell(`

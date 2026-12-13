@@ -32,7 +32,7 @@ const PRICING_FAQS = [
   },
   {
     q: 'How does custom subdomain and custom domain work?',
-    a: 'On the Free Pilot, your link is roder.com.ng/r/your-restaurant. On the Growth plan, you get your own branded subdomain (yourname.roder.com.ng). On the Enterprise plan, we help you link your completely custom domain (orders.yourrestaurant.com) with an automated free SSL certificate.',
+    a: 'On the Free Pilot, your link is roder.com.ng/your-restaurant. On the Growth plan, you get your own branded subdomain (yourname.roder.com.ng). On the Enterprise plan, we help you link your completely custom domain (orders.yourrestaurant.com) with an automated free SSL certificate.',
   },
 ];
 

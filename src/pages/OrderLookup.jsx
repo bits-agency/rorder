@@ -7,7 +7,7 @@ import { useDocumentMeta } from '../utils/hooks';
 
 export default function OrderLookup() {
   const { tenant, basePath } = useOutletContext();
-  const base = basePath ?? `/restaurant/${tenant.slug}`;
+  const base = basePath ?? `/${tenant.slug}`;
   const navigate = useNavigate();
   const [lookupOrder, { pending }] = useMutation('lookupOrder', { silent: true });
 

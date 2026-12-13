@@ -4,17 +4,8 @@ import { ArrowLeft, UtensilsCrossed } from 'lucide-react';
 import { useMutation, useSession } from '../api/react';
 import { getPlan } from '../data/plans';
 import { PHONE_PATTERN } from '../utils/pricing';
+import { previewTenantSlug } from '../utils/slugs';
 import { useDocumentMeta } from '../utils/hooks';
-
-const slugPreview = (name) =>
-  name
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[^\w\s-]/g, '')
-    .trim()
-    .replace(/[\s_]+/g, '-')
-    .replace(/-+/g, '-')
-    .slice(0, 40);
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -152,7 +143,7 @@ export default function Signup() {
             {field('restaurantName', 'Restaurant name', { autoComplete: 'organization', placeholder: 'e.g. Mama Put Express' })}
             {form.restaurantName.trim().length >= 2 && (
               <p className="tiny" style={{ background: 'var(--brand-soft)', padding: '6px 10px', borderRadius: 8, color: 'var(--brand-strong)' }}>
-                Your online ordering link: <b>/restaurant/{slugPreview(form.restaurantName) || 'your-restaurant'}</b>
+                Your online ordering link: <b>roder.com.ng/{previewTenantSlug(form.restaurantName) || 'your-restaurant'}</b>
               </p>
             )}
             {field('city', 'City & State', { autoComplete: 'address-level2', placeholder: 'e.g. Ikeja, Lagos or Dutse' })}

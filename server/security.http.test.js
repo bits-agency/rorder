@@ -528,7 +528,8 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
     expect(xml).toContain('https://roder.com.ng/');
     expect(xml).toContain('https://roder.com.ng/about');
     expect(xml).toContain('https://roder.com.ng/locations/lagos');
-    expect(xml).toContain('https://roder.com.ng/restaurant/afnah-dutse');
+    expect(xml).toContain('https://roder.com.ng/afnah-dutse');
+    expect(xml).not.toContain('https://roder.com.ng/restaurant/afnah-dutse');
 
     // www.roder.com.ng redirects permanently (301) to canonical apex https://roder.com.ng
     const port = new URL(baseUrl).port;
@@ -545,6 +546,52 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
     });
     expect(wwwRes.status).toBe(301);
     expect(wwwRes.location).toBe('https://roder.com.ng/pricing?ref=ig');
+
+    // Legacy /r/:slug and /restaurant/:slug redirect permanently (301) to /:slug
+    const legacyR = await fetch(`${baseUrl}/r/afnah-dutse`, { redirect: 'manual' });
+    expect(legacyR.status).toBe(301);
+    expect(legacyR.headers.get('location')).toBe('/afnah-dutse');
+
+    const legacyRest = await fetch(`${baseUrl}/restaurant/afnah-dutse/track?ref=qr`, { redirect: 'manual' });
+    expect(legacyRest.status).toBe(301);
+    expect(legacyRest.headers.get('location')).toBe('/afnah-dutse/track?ref=qr');
+
+    // Reserved slug via legacy prefix must NOT redirect to /admin
+    const legacyAdmin = await fetch(`${baseUrl}/r/admin`, { redirect: 'manual' });
+    expect(legacyAdmin.status).toBe(404);
+
+    // Root-level /:slug storefront renders 200 with canonical + Restaurant JSON-LD
+    const storeRes = await fetch(`${baseUrl}/afnah-dutse`);
+    expect(storeRes.status).toBe(200);
+    const storeHtml = await storeRes.text();
+    expect(storeHtml).toContain('rel="canonical" href="https://roder.com.ng/afnah-dutse"');
+    expect(storeHtml).toContain('"@type":"Restaurant"');
+
+    // Unknown or bot paths return real HTTP 404 with noindex
+    const notFoundRes = await fetch(`${baseUrl}/does-not-exist-999`);
+    expect(notFoundRes.status).toBe(404);
+    expect(await notFoundRes.text()).toContain('content="noindex, nofollow"');
+
+    const botRes = await fetch(`${baseUrl}/wp-login.php`);
+    expect(botRes.status).toBe(404);
+
+    // Signing up with a reserved platform route name never hijacks /admin or /pricing
+    const reservedSignup = await postApi('signupTenant', {
+      ownerName: 'Sneaky Owner',
+      email: 'admin-clash@example.com',
+      password: 'Password123!',
+      restaurantName: 'Admin',
+      city: 'Lagos',
+      phone: '+234 803 111 2222',
+    });
+    expect(reservedSignup.status).toBe(200);
+    expect(reservedSignup.json.ok).toBe(true);
+    expect(reservedSignup.json.tenant.slug).toBe('admin-kitchen');
+    expect(reservedSignup.json.tenant.slug).not.toBe('admin');
+
+    // Reserved slug lookup is rejected directly
+    expect(handlers.getTenantBySlug('admin').ok).toBe(false);
+    expect(handlers.getTenantBySlug('pricing').ok).toBe(false);
 
     // SSR HTML injects route-specific canonical, OG 1200x630 image, and JSON-LD @graph
     const homeHtml = await (await fetch(`${baseUrl}/`)).text();

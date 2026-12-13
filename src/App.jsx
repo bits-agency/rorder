@@ -5,6 +5,7 @@ import PageLoader from './components/PageLoader';
 import { ErrorState } from './components/QueryState';
 import { useQuery, usePersistErrors, useSession } from './api/react';
 import { detectTenantHost } from './utils/domain';
+import { isValidTenantSlug } from './utils/slugs';
 import { isPlatformStaff } from './data/platformRoles';
 import NotFound from './pages/NotFound';
 
@@ -43,20 +44,27 @@ const RequireOwner = lazy(() => import('./pages/console/RequireRole').then((m) =
 // Resolves :slug to a restaurant once, so every customer page can rely on `tenant`.
 function TenantRoute({ forcedSlug }) {
   const { slug: routeSlug } = useParams();
-  const location = useLocation();
   const slug = forcedSlug || routeSlug;
-  const query = useQuery('getTenantBySlug', { slug });
+  const valid = !!forcedSlug || isValidTenantSlug(slug);
+  const query = useQuery('getTenantBySlug', { slug }, { enabled: valid });
+  if (!valid) return <NotFound />;
   if (query.loading) return <PageLoader label="Loading restaurant" />;
   if (query.error?.code === 'NOT_FOUND') return <NotFound what="restaurant" />;
   if (!query.data) return <ErrorState error={query.error} onRetry={query.refetch} />;
 
-  const basePath = forcedSlug
-    ? ''
-    : location.pathname.startsWith('/r/')
-      ? `/r/${slug}`
-      : `/restaurant/${slug}`;
+  const basePath = forcedSlug ? '' : `/${query.data.tenant.slug}`;
 
   return <Outlet context={{ tenant: query.data.tenant, basePath }} />;
+}
+
+// Client-side fallback redirect for legacy /r/:slug/* and /restaurant/:slug/* links.
+function LegacyTenantRedirect() {
+  const { slug, '*': splat } = useParams();
+  const location = useLocation();
+  if (!isValidTenantSlug(slug)) return <NotFound />;
+  const cleanSlug = slug.toLowerCase();
+  const suffix = splat ? `/${splat}` : '';
+  return <Navigate to={`/${cleanSlug}${suffix}${location.search || ''}`} replace />;
 }
 
 // Staff may only open their own restaurant's console; platform admins may open any.
@@ -68,11 +76,11 @@ function StaffGuard() {
   const authorized = !!session && !!pub.data && (isPlatformStaff(session.role) || session.tenantId === pub.data.tenant.id);
   const admin = useQuery('getTenantAdmin', { tenantId: pub.data?.tenant.id }, { enabled: authorized });
 
-  if (!session) return <Navigate to={`/restaurant/${slug}/staff`} replace state={{ from: location.pathname }} />;
+  if (!session) return <Navigate to={`/${slug}/staff`} replace state={{ from: location.pathname }} />;
   if (pub.loading) return <PageLoader label="Opening console" />;
   if (pub.error?.code === 'NOT_FOUND') return <NotFound what="restaurant" />;
   if (!pub.data) return <ErrorState error={pub.error} onRetry={pub.refetch} />;
-  if (!authorized) return <Navigate to={session.tenantSlug ? `/staff/${session.tenantSlug}/orders` : `/restaurant/${slug}/staff`} replace />;
+  if (!authorized) return <Navigate to={session.tenantSlug ? `/staff/${session.tenantSlug}/orders` : `/${slug}/staff`} replace />;
   if (admin.loading) return <PageLoader label="Opening console" />;
   if (!admin.data) return <ErrorState error={admin.error} onRetry={admin.refetch} />;
   return <Outlet context={{ tenant: admin.data.tenant }} />;
@@ -110,18 +118,10 @@ export default function App() {
           <Route path="/privacy" element={<Legal kind="privacy" />} />
           <Route path="/terms" element={<Legal kind="terms" />} />
           <Route path="/restaurants" element={<Marketplace />} />
-          <Route path="/r/:slug" element={<TenantRoute />}>
-            <Route index element={<Storefront />} />
-            <Route path="track" element={<OrderLookup />} />
-            <Route path="order/:token" element={<Tracker />} />
-            <Route path="staff" element={<RestaurantStaffLogin />} />
-          </Route>
-          <Route path="/restaurant/:slug" element={<TenantRoute />}>
-            <Route index element={<Storefront />} />
-            <Route path="track" element={<OrderLookup />} />
-            <Route path="order/:token" element={<Tracker />} />
-            <Route path="staff" element={<RestaurantStaffLogin />} />
-          </Route>
+          <Route path="/r/:slug/*" element={<LegacyTenantRedirect />} />
+          <Route path="/r/:slug" element={<LegacyTenantRedirect />} />
+          <Route path="/restaurant/:slug/*" element={<LegacyTenantRedirect />} />
+          <Route path="/restaurant/:slug" element={<LegacyTenantRedirect />} />
           <Route path="/staff/login" element={<StaffLogin />} />
           <Route path="/staff/forgot-password" element={<ForgotPassword />} />
           <Route path="/staff/reset-password" element={<ResetPassword />} />
@@ -142,6 +142,12 @@ export default function App() {
           <Route path="/rider/:token" element={<RiderPage />} />
           <Route path="/platform" element={<PlatformGuard />}>
             <Route index element={<PlatformDashboard />} />
+          </Route>
+          <Route path="/:slug" element={<TenantRoute />}>
+            <Route index element={<Storefront />} />
+            <Route path="track" element={<OrderLookup />} />
+            <Route path="order/:token" element={<Tracker />} />
+            <Route path="staff" element={<RestaurantStaffLogin />} />
           </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>

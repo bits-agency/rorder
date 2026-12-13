@@ -9,7 +9,7 @@ import { useDocumentMeta, useNoIndex } from '../utils/hooks';
 
 export default function RestaurantStaffLogin() {
   const { tenant, basePath } = useOutletContext();
-  const base = basePath ?? `/restaurant/${tenant.slug}`;
+  const base = basePath ?? `/${tenant.slug}`;
   const session = useSession();
   const navigate = useNavigate();
   const location = useLocation();

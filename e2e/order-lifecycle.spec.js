@@ -78,7 +78,7 @@ test.describe('an order from tap to doorstep', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel order' }).click();
     await expect(page.getByRole('heading', { name: 'This order was cancelled' })).toBeVisible();
     await page.getByRole('button', { name: 'Order again' }).click();
-    await expect(page).toHaveURL(/\/r\/afnah-dutse$/);
+    await expect(page).toHaveURL(/\/afnah-dutse$/);
     await expect(page.getByText('Classic Nigerian Chapman').first()).toBeVisible();
     await expect(page.locator('section', { has: page.getByRole('heading', { name: 'Your order' }) }).locator('.chip')).toHaveText('1 item'); // cart rebuilt
   });
