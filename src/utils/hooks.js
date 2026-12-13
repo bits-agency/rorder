@@ -47,8 +47,9 @@ export function useOnline() {
   return online;
 }
 
-// Sets the browser tab title, theme colour, and dynamic restaurant favicon for a page.
-export function useDocumentMeta(title, themeColor, favicon) {
+// Sets the browser tab title, theme colour, favicon, canonical link, and meta description.
+export function useDocumentMeta(title, themeColor, favicon, seo = {}) {
+  const { description, canonical } = seo || {};
   useEffect(() => {
     const previous = document.title;
     if (title) document.title = title;
@@ -56,6 +57,21 @@ export function useDocumentMeta(title, themeColor, favicon) {
     const meta = document.querySelector('meta[name="theme-color"]');
     const previousColor = meta?.getAttribute('content');
     if (themeColor && meta) meta.setAttribute('content', themeColor);
+
+    const descMeta = document.querySelector('meta[name="description"]');
+    const previousDesc = descMeta?.getAttribute('content');
+    if (description && descMeta) descMeta.setAttribute('content', description);
+
+    let canonicalLink = document.querySelector('link[rel="canonical"]');
+    const previousCanonical = canonicalLink?.getAttribute('href');
+    if (canonical) {
+      if (!canonicalLink) {
+        canonicalLink = document.createElement('link');
+        canonicalLink.rel = 'canonical';
+        document.head.appendChild(canonicalLink);
+      }
+      canonicalLink.href = canonical;
+    }
 
     const iconLink = document.querySelector("link[rel~='icon']");
     const previousIcon = iconLink?.getAttribute('href') || DEFAULT_FAVICON;
@@ -65,9 +81,11 @@ export function useDocumentMeta(title, themeColor, favicon) {
     return () => {
       document.title = previous;
       if (meta && previousColor) meta.setAttribute('content', previousColor);
+      if (descMeta && previousDesc) descMeta.setAttribute('content', previousDesc);
+      if (canonicalLink && previousCanonical) canonicalLink.href = previousCanonical;
       updateFavicon(previousIcon);
     };
-  }, [title, themeColor, favicon]);
+  }, [title, themeColor, favicon, description, canonical]);
 }
 
 // localStorage-backed state for things that belong to this device (cart, saved details).

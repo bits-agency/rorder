@@ -11,6 +11,8 @@ import NotFound from './pages/NotFound';
 // Each screen is its own chunk: a customer never downloads the console, and the marketing
 // page never downloads the menu editor. Matters on mobile data.
 const Landing = lazy(() => import('./pages/Landing'));
+const AboutPage = lazy(() => import('./pages/AboutPage'));
+const LocationPage = lazy(() => import('./pages/LocationPage'));
 const PricingPage = lazy(() => import('./pages/PricingPage'));
 const AdminLogin = lazy(() => import('./pages/AdminLogin'));
 const RestaurantStaffLogin = lazy(() => import('./pages/RestaurantStaffLogin'));
@@ -101,6 +103,8 @@ export default function App() {
             <Route path="/" element={<Landing />} />
           )}
           <Route path="/admin" element={<AdminLogin />} />
+          <Route path="/about" element={<AboutPage />} />
+          <Route path="/locations/:city" element={<LocationPage />} />
           <Route path="/pricing" element={<PricingPage />} />
           <Route path="/signup" element={<Signup />} />
           <Route path="/privacy" element={<Legal kind="privacy" />} />

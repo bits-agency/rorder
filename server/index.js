@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, createReadStream, statSync } from 'node:fs';
+import { existsSync, mkdirSync, createReadStream, readFileSync, statSync } from 'node:fs';
 import { join, extname, sep, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { seedDatabase, ensureSuperAdmin } from './seed.js';
@@ -8,6 +8,7 @@ import * as handlers from './handlers.js';
 import { verifyPaystackWebhook } from './paystack.js';
 import { getUploadsDir, uploadImage } from './cloudinary.js';
 import { db, withTransaction } from './db.js';
+import { buildSeoHead, buildSitemapXml, injectSeoIntoHtml } from './seo.js';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const distDir = resolve(__dirname, '..', 'dist');
@@ -27,6 +28,9 @@ const MIME_TYPES = {
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
 };
@@ -197,6 +201,26 @@ export function createAppServer() {
       url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     } catch {
       res.writeHead(400).end('Bad Request');
+      return;
+    }
+
+    // Permanent 301 canonical redirect from www.roder.com.ng -> https://roder.com.ng
+    const reqHostLower = String(req.headers.host || '').split(':')[0].toLowerCase();
+    if ((req.method === 'GET' || req.method === 'HEAD') && reqHostLower === 'www.roder.com.ng' && url.pathname !== '/health') {
+      const target = `https://roder.com.ng${url.pathname}${url.search}`;
+      res.writeHead(301, { Location: target, 'Cache-Control': 'public, max-age=86400' });
+      res.end();
+      return;
+    }
+
+    // Dynamic XML Sitemap: GET /sitemap.xml or /api/sitemap
+    if ((url.pathname === '/sitemap.xml' || url.pathname === '/api/sitemap') && (req.method === 'GET' || req.method === 'HEAD')) {
+      const xml = buildSitemapXml(db);
+      res.writeHead(200, {
+        'Content-Type': 'application/xml; charset=utf-8',
+        'Cache-Control': 'public, max-age=3600',
+      });
+      res.end(req.method === 'HEAD' ? '' : xml);
       return;
     }
     const cookies = parseCookies(req);
@@ -511,18 +535,20 @@ export function createAppServer() {
       return;
     }
 
-    // Serve static files from dist/ (React Single Page App)
+    // Serve static files from dist/ (React Single Page App with SSR SEO meta & JSON-LD injection)
     if (existsSync(distDir)) {
       try {
         const rawPath = decodeURIComponent(url.pathname);
-        const candidatePath = resolve(distDir, rawPath === '/' ? 'index.html' : rawPath.replace(/^\//, ''));
+        if (rawPath !== '/' && rawPath !== '/index.html') {
+          const candidatePath = resolve(distDir, rawPath.replace(/^\//, ''));
 
-        if ((candidatePath === distDir || candidatePath.startsWith(distDir + sep)) && existsSync(candidatePath) && statSync(candidatePath).isFile()) {
-          const ext = extname(candidatePath).toLowerCase();
-          const mime = MIME_TYPES[ext] || 'application/octet-stream';
-          const isImmutable = candidatePath.includes(`${sep}assets${sep}`);
-          serveFile(res, candidatePath, mime, isImmutable);
-          return;
+          if ((candidatePath === distDir || candidatePath.startsWith(distDir + sep)) && existsSync(candidatePath) && statSync(candidatePath).isFile()) {
+            const ext = extname(candidatePath).toLowerCase();
+            const mime = MIME_TYPES[ext] || 'application/octet-stream';
+            const isImmutable = candidatePath.includes(`${sep}assets${sep}`);
+            serveFile(res, candidatePath, mime, isImmutable);
+            return;
+          }
         }
       } catch {
         // fallback to SPA index
@@ -530,8 +556,20 @@ export function createAppServer() {
 
       const indexPath = join(distDir, 'index.html');
       if (existsSync(indexPath)) {
-        serveFile(res, indexPath, 'text/html; charset=utf-8', false);
-        return;
+        try {
+          const rawHtml = readFileSync(indexPath, 'utf8');
+          const seoHead = buildSeoHead({ pathname: url.pathname, db });
+          const rendered = injectSeoIntoHtml(rawHtml, seoHead);
+          res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'public, max-age=0, must-revalidate',
+          });
+          res.end(req.method === 'HEAD' ? '' : rendered);
+          return;
+        } catch {
+          serveFile(res, indexPath, 'text/html; charset=utf-8', false);
+          return;
+        }
       }
     }
 

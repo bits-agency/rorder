@@ -510,18 +510,21 @@ export default function Landing() {
             </div>
 
             <div>
-              <b style={{ color: 'var(--ink)', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Solutions & Architecture</b>
+              <b style={{ color: 'var(--ink)', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Cities in Nigeria</b>
               <div style={{ display: 'grid', gap: 8, fontSize: '0.82rem' }}>
-                <a href="#features">Custom Subdomains & SSL</a>
-                <a href="#features">Thermal Receipt Printing</a>
-                <Link to="/pricing">0% Commission Model</Link>
-                <a href="#how">Direct WhatsApp Integration</a>
+                <Link to="/locations/lagos">Restaurants in Lagos</Link>
+                <Link to="/locations/abuja">Restaurants in Abuja</Link>
+                <Link to="/locations/kano">Restaurants in Kano</Link>
+                <Link to="/locations/port-harcourt">Restaurants in Port Harcourt</Link>
+                <Link to="/locations/ibadan">Restaurants in Ibadan</Link>
+                <Link to="/locations/dutse">Restaurants in Dutse</Link>
               </div>
             </div>
 
             <div>
-              <b style={{ color: 'var(--ink)', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Company & Trust</b>
+              <b style={{ color: 'var(--ink)', fontSize: '0.88rem', display: 'block', marginBottom: 12 }}>Company &amp; Trust</b>
               <div style={{ display: 'grid', gap: 8, fontSize: '0.82rem' }}>
+                <Link to="/about">About Roder</Link>
                 <Link to="/privacy">Privacy Notice (NDPR)</Link>
                 <Link to="/terms">Terms of Service</Link>
                 <Link to="/admin">Platform Admin</Link>

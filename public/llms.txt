@@ -1,0 +1,45 @@
+# Roder (roder.com.ng)
+
+> Direct online food ordering, loud Kitchen Display Screen (KDS), and 1-tap WhatsApp rider dispatch software for restaurants in Nigeria — built by BAMIETECH IT SOLUTIONS with 0% commission on orders forever.
+
+## What Roder Is
+Roder (`https://roder.com.ng`) gives any restaurant, grill, bakery, lounge, or cloud kitchen in Nigeria its own branded web ordering storefront (no customer app download required), a real-time Kitchen Board & KDS with audio chimes, 1-tap WhatsApp delivery dispatch links for riders (with 4-digit delivery confirmation PINs), direct Cash on Delivery and Bank Transfer payments straight into the restaurant's own bank account, neighbourhood delivery-area fee pricing, and daily sales + rider cash reconciliation.
+
+## What Roder Is Not
+- Roder is **not** a food delivery aggregator/marketplace (unlike Chowdeck, Glovo, or Jumia Food) and never charges 20%–30% per-order commission.
+- Roder is **not** a logistics bike fleet; restaurants use their own riders or local bikemen via 1-tap WhatsApp delivery links.
+- Roder does **not** require expensive POS hardware; it runs on any phone, tablet, or laptop browser.
+
+## Transparent Pricing (Nigeria — 0% Commission Forever)
+- **Free Pilot:** ₦0 (first 25 orders 100% free, 1 owner login, branded link `roder.com.ng/r/your-restaurant`, KDS + audio alerts, Cash & Bank Transfer, WhatsApp rider links).
+- **Growth Plan:** ₦15,000/month (unlimited monthly orders, up to 3 staff logins, dedicated subdomain `name.roder.com.ng`, rider cash reconciliation, sales & CSV reports). Save 15% on 6 months (₦76,500) or 25% yearly (₦135,000).
+- **Enterprise Plan:** ₦35,000/month (unlimited orders & staff logins, full custom domain, multi-station KDS, VIP onboarding). Save 15% (₦178,500) or 25% yearly (₦315,000).
+
+## Primary Pages
+- Homepage: https://roder.com.ng/
+- About Roder & BAMIETECH: https://roder.com.ng/about
+- Pricing & Plans: https://roder.com.ng/pricing
+- Featured Restaurants: https://roder.com.ng/restaurants
+- Start Free Pilot (Restaurant Signup): https://roder.com.ng/signup
+- Privacy Policy: https://roder.com.ng/privacy
+- Terms of Service: https://roder.com.ng/terms
+
+## Nigerian Cities Served
+- Lagos: https://roder.com.ng/locations/lagos
+- Abuja (FCT): https://roder.com.ng/locations/abuja
+- Kano: https://roder.com.ng/locations/kano
+- Port Harcourt (Rivers): https://roder.com.ng/locations/port-harcourt
+- Ibadan (Oyo): https://roder.com.ng/locations/ibadan
+- Dutse (Jigawa): https://roder.com.ng/locations/dutse
+
+## Frequently Asked Questions
+- **Does Roder take commission on food orders?** No. Roder takes 0% commission forever. Restaurants keep 100% of their food sales.
+- **How do customers pay?** Cash on Delivery/Pickup or direct Bank Transfer straight into the restaurant's own Nigerian bank account (plus optional Paystack card/virtual transfer on Growth & Enterprise).
+- **Do customers or riders need to install an app?** No. Storefronts, live order tracking, and rider delivery pages open instantly in any mobile web browser.
+- **How can a restaurant sign up?** Visit https://roder.com.ng/signup to start with 25 free pilot orders, or WhatsApp +234 913 644 7931.
+
+## Contact
+- Website: https://roder.com.ng
+- Company: BAMIETECH IT SOLUTIONS (Nigeria)
+- WhatsApp / Phone: +234 913 644 7931
+- Email: ibamidele029@gmail.com

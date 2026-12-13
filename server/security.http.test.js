@@ -1,4 +1,5 @@
 import { createHash, createHmac } from 'node:crypto';
+import http from 'node:http';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAppServer } from './index.js';
 import { seedDatabase } from './seed.js';
@@ -517,5 +518,53 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
     }, { cookie: ownerCookie });
     expect(clearCover.status).toBe(200);
     expect(handlers.getTenantBySlug('afnah-dutse').tenant.heroImage).toBe('');
+  });
+
+  it('SEO/GEO: serves dynamic sitemap.xml, canonical 301 redirect for www, and SSR JSON-LD meta tags', async () => {
+    const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
+    expect(sitemapRes.status).toBe(200);
+    expect(sitemapRes.headers.get('content-type')).toContain('application/xml');
+    const xml = await sitemapRes.text();
+    expect(xml).toContain('https://roder.com.ng/');
+    expect(xml).toContain('https://roder.com.ng/about');
+    expect(xml).toContain('https://roder.com.ng/locations/lagos');
+    expect(xml).toContain('https://roder.com.ng/restaurant/afnah-dutse');
+
+    // www.roder.com.ng redirects permanently (301) to canonical apex https://roder.com.ng
+    const port = new URL(baseUrl).port;
+    const wwwRes = await new Promise((resolveReq, rejectReq) => {
+      const req = http.request(
+        { hostname: '127.0.0.1', port, path: '/pricing?ref=ig', method: 'GET', headers: { Host: 'www.roder.com.ng' } },
+        (res) => {
+          res.resume();
+          resolveReq({ status: res.statusCode, location: res.headers.location });
+        }
+      );
+      req.on('error', rejectReq);
+      req.end();
+    });
+    expect(wwwRes.status).toBe(301);
+    expect(wwwRes.location).toBe('https://roder.com.ng/pricing?ref=ig');
+
+    // SSR HTML injects route-specific canonical, OG 1200x630 image, and JSON-LD @graph
+    const homeHtml = await (await fetch(`${baseUrl}/`)).text();
+    expect(homeHtml).toContain('rel="canonical" href="https://roder.com.ng/"');
+    expect(homeHtml).toContain('application/ld+json');
+    expect(homeHtml).toContain('"@type":"Organization"');
+    expect(homeHtml).toContain('https://roder.com.ng/og-image.jpg');
+
+    const lagosHtml = await (await fetch(`${baseUrl}/locations/lagos`)).text();
+    expect(lagosHtml).toContain('rel="canonical" href="https://roder.com.ng/locations/lagos"');
+    expect(lagosHtml).toContain('Lagos');
+    expect(lagosHtml).toContain('"@type":"FAQPage"');
+
+    const adminHtml = await (await fetch(`${baseUrl}/admin`)).text();
+    expect(adminHtml).toContain('content="noindex, nofollow"');
+
+    // Discovery & favicon files are served cleanly
+    expect((await fetch(`${baseUrl}/robots.txt`)).status).toBe(200);
+    expect((await fetch(`${baseUrl}/llms.txt`)).status).toBe(200);
+    expect((await fetch(`${baseUrl}/favicon.ico`)).status).toBe(200);
+    expect((await fetch(`${baseUrl}/og-image.jpg`)).status).toBe(200);
   });
 });
