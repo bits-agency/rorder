@@ -4,7 +4,7 @@ import { realtime } from '../realtime.js';
 import { addDays, todayISO } from '../../src/utils/hours.js';
 import { authorize, DAY_MS, fail, ok, WAT_MS } from './utils.js';
 
-export function getReport(actor, { tenantId, from, to, days = 7 }) {
+export async function getReport(actor, { tenantId, from, to, days = 7 }) {
   const denied = authorize(actor, tenantId, ['owner', 'manager', 'platform_admin']);
   if (denied) return denied;
 
@@ -17,7 +17,7 @@ export function getReport(actor, { tenantId, from, to, days = 7 }) {
   if (!(end > start)) return fail('VALIDATION', 'The end date must be on or after the start date.');
   if ((end - start) / DAY_MS > 366) return fail('VALIDATION', 'Choose a range of one year or less.');
 
-  const totalsRow = db.prepare(`
+  const totalsRow = await db.prepare(`
     SELECT
       COUNT(*) as orders,
       SUM(CASE WHEN status IN ('delivered', 'collected') THEN 1 ELSE 0 END) as completed,
@@ -35,9 +35,9 @@ export function getReport(actor, { tenantId, from, to, days = 7 }) {
     byDayMap.set(new Date(t + WAT_MS).toISOString().slice(0, 10), { orders: 0, sales: 0 });
   }
   const byDaySalesObj = {};
-  const dayRows = db.prepare(`
+  const dayRows = await db.prepare(`
     SELECT
-      strftime('%Y-%m-%d', (created_at + ?) / 1000, 'unixepoch') as day,
+      to_char(to_timestamp((created_at + ?::bigint) / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD') as day,
       COUNT(*) as orders,
       COALESCE(SUM(CASE WHEN status IN ('delivered', 'collected') THEN total ELSE 0 END), 0) as sales
     FROM orders
@@ -55,7 +55,7 @@ export function getReport(actor, { tenantId, from, to, days = 7 }) {
     }
   }
 
-  const itemsRanked = db.prepare(`
+  const itemsRanked = (await db.prepare(`
     SELECT oi.name, SUM(oi.qty) as qty, SUM(oi.qty * oi.unit_price) as revenue
     FROM order_items oi
     JOIN orders o ON oi.order_id = o.id
@@ -63,15 +63,15 @@ export function getReport(actor, { tenantId, from, to, days = 7 }) {
     GROUP BY oi.name
     ORDER BY qty DESC, revenue DESC
     LIMIT 10
-  `).all(tenantId, start, end).map((row) => ({
+  `).all(tenantId, start, end)).map((row) => ({
     name: row.name,
-    qty: row.qty,
-    count: row.qty,
-    revenue: row.revenue,
+    qty: Number(row.qty),
+    count: Number(row.qty),
+    revenue: Number(row.revenue),
   }));
 
   const payments = { cash: { count: 0, sales: 0 }, transfer: { count: 0, sales: 0 }, card: { count: 0, sales: 0 } };
-  const paymentRows = db.prepare(`
+  const paymentRows = await db.prepare(`
     SELECT payment_method as method, COUNT(*) as count, COALESCE(SUM(total), 0) as sales
     FROM orders
     WHERE tenant_id = ? AND created_at >= ? AND created_at < ? AND status IN ('delivered', 'collected')
@@ -84,9 +84,9 @@ export function getReport(actor, { tenantId, from, to, days = 7 }) {
   }
 
   const hours = new Array(24).fill(0);
-  const hourRows = db.prepare(`
+  const hourRows = await db.prepare(`
     SELECT
-      CAST(((created_at + ?) % ?) / 3600000 AS INTEGER) as hour,
+      CAST(MOD(created_at + ?::bigint, ?::bigint) / 3600000 AS INTEGER) as hour,
       COUNT(*) as count
     FROM orders
     WHERE tenant_id = ? AND created_at >= ? AND created_at < ? AND status != 'awaiting_payment'
@@ -98,7 +98,7 @@ export function getReport(actor, { tenantId, from, to, days = 7 }) {
     }
   }
 
-  const acceptRow = db.prepare(`
+  const acceptRow = await db.prepare(`
     SELECT AVG((ev.first_prep - o.created_at) / 1000.0) as avg_sec, COUNT(*) as cnt
     FROM orders o
     JOIN (
@@ -144,24 +144,24 @@ export function getReport(actor, { tenantId, from, to, days = 7 }) {
 }
 
 
-export function getRiderReconciliation(actor, { tenantId, date }) {
+export async function getRiderReconciliation(actor, { tenantId, date }) {
   const denied = authorize(actor, tenantId, ['owner', 'manager', 'platform_admin']);
   if (denied) return denied;
 
-  const riders = db.prepare('SELECT id, name, phone, active FROM riders WHERE tenant_id = ? ORDER BY name ASC').all(tenantId);
+  const riders = await db.prepare('SELECT id, name, phone, active FROM riders WHERE tenant_id = ? ORDER BY name ASC').all(tenantId);
   const targetIso = /^\d{4}-\d\d-\d\d$/.test(String(date || '')) ? String(date) : todayISO();
-  const startOfDay = Date.parse(`${targetIso}T00:00:00+01:00`) || watStartOfDay();
+  const startOfDay = Date.parse(`${targetIso}T00:00:00+01:00`) || Date.parse(`${todayISO()}T00:00:00+01:00`);
   const endOfDay = startOfDay + 86400000;
 
-  const rows = db.prepare(`
-    SELECT d.*, o.id as orderId, o.total, o.payment_method, o.payment_status, o.created_at, o.customer_name
+  const rows = await db.prepare(`
+    SELECT d.*, o.id AS "orderId", o.total, o.payment_method, o.payment_status, o.created_at, o.customer_name
     FROM deliveries d
     JOIN orders o ON d.order_id = o.id
     WHERE o.tenant_id = ? AND o.created_at >= ? AND o.created_at < ?
     ORDER BY o.created_at DESC
   `).all(tenantId, startOfDay, endOfDay);
 
-  const reconciliations = db.prepare(`
+  const reconciliations = await db.prepare(`
     SELECT * FROM rider_reconciliations
     WHERE tenant_id = ? AND remitted_at >= ? AND remitted_at < ?
     ORDER BY remitted_at DESC
@@ -205,11 +205,11 @@ export function getRiderReconciliation(actor, { tenantId, date }) {
   });
 }
 
-export function remitRiderCash(actor, { tenantId, riderId, orderIds, note }) {
+export async function remitRiderCash(actor, { tenantId, riderId, orderIds, note }) {
   const denied = authorize(actor, tenantId, ['owner', 'manager', 'platform_admin']);
   if (denied) return denied;
 
-  const rider = db.prepare('SELECT * FROM riders WHERE id = ? AND tenant_id = ?').get(riderId, tenantId);
+  const rider = await db.prepare('SELECT * FROM riders WHERE id = ? AND tenant_id = ?').get(riderId, tenantId);
   if (!rider) return fail('NOT_FOUND', 'Rider not found.');
 
   const ids = Array.isArray(orderIds) ? orderIds : [];
@@ -218,11 +218,11 @@ export function remitRiderCash(actor, { tenantId, riderId, orderIds, note }) {
   const now = Date.now();
   let totalAmount = 0;
   try {
-    totalAmount = withTransaction(() => {
+    totalAmount = await withTransaction(async () => {
       let sum = 0;
       const remittedIds = [];
       for (const oid of ids) {
-        const o = db.prepare(`
+        const o = await db.prepare(`
           SELECT o.total FROM orders o
           JOIN deliveries d ON o.id = d.order_id
           WHERE o.id = ? AND o.tenant_id = ? AND d.rider_id = ?
@@ -232,7 +232,7 @@ export function remitRiderCash(actor, { tenantId, riderId, orderIds, note }) {
         if (o) {
           sum += o.total;
           remittedIds.push(oid);
-          db.prepare(`
+          await db.prepare(`
             UPDATE deliveries
             SET cash_remitted = 1, cash_remitted_at = ?, cash_remitted_by = ?
             WHERE order_id = ?
@@ -244,7 +244,7 @@ export function remitRiderCash(actor, { tenantId, riderId, orderIds, note }) {
       }
 
       const recId = 'remit_' + randomBytes(4).toString('hex');
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO rider_reconciliations (id, tenant_id, rider_id, rider_name, amount, order_ids, remitted_at, remitted_by, note)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(recId, tenantId, rider.id, rider.name, sum, JSON.stringify(remittedIds), now, actor.name, note || null);

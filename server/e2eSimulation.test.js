@@ -3,8 +3,8 @@ import * as handlers from './handlers.js';
 import { db } from './db.js';
 
 describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
-  beforeAll(() => {
-    db.prepare('DELETE FROM email_logs').run();
+  beforeAll(async () => {
+    await db.prepare('DELETE FROM email_logs').run();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-10-26T12:00:00+01:00'));
   });
@@ -25,7 +25,7 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
   let deliveryToken = null;
 
   it('Step 1: Restaurant Owner signs up for Free Pilot on rorder.ng', async () => {
-    const signupRes = handlers.signupTenant(null, {
+    const signupRes = await handlers.signupTenant(null, {
       ownerName: 'Hajia Fatima Aliyu',
       email: ownerEmail,
       password: 'SecurePassword2026!',
@@ -49,15 +49,15 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
       tenantId: signupRes.session.tenantId,
     };
 
-    const tenantRow = db.prepare('SELECT slug, plan, delivery_mode FROM tenants WHERE id = ?').get(tenantId);
+    const tenantRow = await db.prepare('SELECT slug, plan, delivery_mode FROM tenants WHERE id = ?').get(tenantId);
     expect(tenantRow).toBeDefined();
     expect(tenantRow.plan).toBe('free');
     expect(tenantRow.delivery_mode).toBe('zones'); // Default before configuration
     tenantSlug = tenantRow.slug;
 
     // Allow async fire-and-forget welcome email logger to complete
-    await Promise.resolve();
-    const emailRes = handlers.listEmailLogs({ role: 'super_admin' }, {});
+    await new Promise((r) => setTimeout(r, 25));
+    const emailRes = await handlers.listEmailLogs({ role: 'super_admin' }, {});
     expect(emailRes.ok).toBe(true);
     const welcomeLog = emailRes.logs.find((l) => l.recipient === ownerEmail && l.template === 'welcome');
     expect(welcomeLog).toBeDefined();
@@ -74,7 +74,7 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
     });
     expect(kycRes.ok).toBe(true);
 
-    const updateRes = handlers.updateTenant(ownerActor, {
+    const updateRes = await handlers.updateTenant(ownerActor, {
       tenantId,
       patch: {
         acceptingOrders: true,
@@ -96,7 +96,7 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
     expect(updateRes.tenant.bank.bankName).toBe('Zenith Bank');
 
     // Verify public storefront endpoint reflects configuration
-    const publicTenantRes = handlers.getTenantBySlug(tenantSlug);
+    const publicTenantRes = await handlers.getTenantBySlug(tenantSlug);
     expect(publicTenantRes.ok).toBe(true);
     expect(publicTenantRes.tenant.acceptingOrders).toBe(true);
     expect(publicTenantRes.tenant.deliveryMode).toBe('pay_rider');
@@ -104,9 +104,9 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
     expect(publicTenantRes.tenant.whatsapp).toBe('08031234567');
   });
 
-  it('Step 3: Owner creates menu with both "Ready to Serve" warmer pots and "Made to Order" grills', () => {
+  it('Step 3: Owner creates menu with both "Ready to Serve" warmer pots and "Made to Order" grills', async () => {
     // 1. Add Category
-    const catRes = handlers.addCategory(ownerActor, {
+    const catRes = await handlers.addCategory(ownerActor, {
       tenantId,
       name: 'Traditional Delicacies & Soups',
     });
@@ -114,7 +114,7 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
     const catId = catRes.category.id;
 
     // 2. Add Pre-cooked Warmer Item (Egusi Soup)
-    const egusiRes = handlers.saveMenuItem(ownerActor, {
+    const egusiRes = await handlers.saveMenuItem(ownerActor, {
       tenantId,
       item: {
         categoryId: catId,
@@ -131,7 +131,7 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
     const egusiId = egusiRes.item.id;
 
     // 3. Add Made-to-Order Item (Spicy Asun)
-    const asunRes = handlers.saveMenuItem(ownerActor, {
+    const asunRes = await handlers.saveMenuItem(ownerActor, {
       tenantId,
       item: {
         categoryId: catId,
@@ -148,7 +148,7 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
     const asunId = asunRes.item.id;
 
     // Verify public menu displays both items and their preparation tags
-    const menuRes = handlers.getMenu(tenantId);
+    const menuRes = await handlers.getMenu(tenantId);
     expect(menuRes.ok).toBe(true);
     expect(menuRes.items.length).toBe(2);
 
@@ -158,19 +158,19 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
     expect(publicAsun.prepType).toBe('made_to_order');
   });
 
-  it('Step 4: Customer discovers storefront, orders food, and sees ₦0 delivery fee (pay bikeman directly)', () => {
+  it('Step 4: Customer discovers storefront, orders food, and sees ₦0 delivery fee (pay bikeman directly)', async () => {
     const digits = customerPhone.replace(/\D/g, '').slice(-10);
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO phone_verifications (tenant_id, phone, code, sent_at, attempts, verified_until)
       VALUES (?, ?, '', ?, 0, ?)
       ON CONFLICT(tenant_id, phone) DO UPDATE SET verified_until = excluded.verified_until
     `).run(tenantId, digits, Date.now(), Date.now() + 86400000);
 
-    const menuRes = handlers.getMenu(tenantId);
+    const menuRes = await handlers.getMenu(tenantId);
     const egusi = menuRes.items.find((i) => i.name.includes('Egusi'));
     const asun = menuRes.items.find((i) => i.name.includes('Asun'));
 
-    const placeRes = handlers.placeOrder({
+    const placeRes = await handlers.placeOrder({
       tenantId,
       draft: {
         lines: [
@@ -205,24 +205,24 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
     expect(order.status).toBe('placed');
   });
 
-  it('Step 5: Kitchen performs 1-tap fast packing (quick_pack) for ready-to-serve food', () => {
-    const packRes = handlers.transition(ownerActor, {
+  it('Step 5: Kitchen performs 1-tap fast packing (quick_pack) for ready-to-serve food', async () => {
+    const packRes = await handlers.transition(ownerActor, {
       orderId,
       action: 'quick_pack',
     });
 
     expect(packRes.ok).toBe(true);
 
-    const orderRow = db.prepare('SELECT status FROM orders WHERE id = ?').get(orderId);
+    const orderRow = await db.prepare('SELECT status FROM orders WHERE id = ?').get(orderId);
     expect(orderRow.status).toBe('ready');
 
-    const trackerRes = handlers.getOrderByToken(orderToken);
+    const trackerRes = await handlers.getOrderByToken(orderToken);
     expect(trackerRes.ok).toBe(true);
     expect(trackerRes.order.status).toBe('ready');
   });
 
-  it('Step 6: Kitchen dispatches instantly to an on-demand street bikeman via WhatsApp link', () => {
-    const dispatchRes = handlers.transition(ownerActor, {
+  it('Step 6: Kitchen dispatches instantly to an on-demand street bikeman via WhatsApp link', async () => {
+    const dispatchRes = await handlers.transition(ownerActor, {
       orderId,
       action: 'dispatch',
       ctx: {
@@ -235,7 +235,7 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
     expect(dispatchRes.ok).toBe(true);
 
     // Verify delivery table assignment
-    const deliveryRow = db.prepare('SELECT * FROM deliveries WHERE order_id = ?').get(orderId);
+    const deliveryRow = await db.prepare('SELECT * FROM deliveries WHERE order_id = ?').get(orderId);
     expect(deliveryRow).toBeDefined();
     expect(deliveryRow.rider_id).toBe('external');
     expect(deliveryRow.rider_name).toBe('Bikeman Sanusi');
@@ -244,9 +244,9 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
     deliveryToken = deliveryRow.token;
   });
 
-  it('Step 7: Bikeman opens rider link, sees Pay-on-Arrival notice, picks up, and marks delivered', () => {
+  it('Step 7: Bikeman opens rider link, sees Pay-on-Arrival notice, picks up, and marks delivered', async () => {
     // 1. Bikeman opens /rider/:token
-    const jobRes = handlers.getRiderJob(deliveryToken);
+    const jobRes = await handlers.getRiderJob(deliveryToken);
     expect(jobRes.ok).toBe(true);
     const job = jobRes.job;
     expect(job.orderId).toBe(orderId);
@@ -255,24 +255,24 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
     expect(job.collectCash).toBe(15050); // Total cash for food to remit to restaurant
 
     // 2. Bikeman picks up food
-    const pickRes = handlers.riderAction({ token: deliveryToken, action: 'picked_up' });
+    const pickRes = await handlers.riderAction({ token: deliveryToken, action: 'picked_up' });
     expect(pickRes.ok).toBe(true);
 
-    const deliveryAfterPick = db.prepare('SELECT status FROM deliveries WHERE token = ?').get(deliveryToken);
+    const deliveryAfterPick = await db.prepare('SELECT status FROM deliveries WHERE token = ?').get(deliveryToken);
     expect(deliveryAfterPick.status).toBe('picked_up');
 
     // 3. Bikeman drops off food, collects cash, and completes delivery
-    const deliverRes = handlers.riderAction({ token: deliveryToken, action: 'delivered' });
+    const deliverRes = await handlers.riderAction({ token: deliveryToken, action: 'delivered' });
     expect(deliverRes.ok).toBe(true);
 
     // Order status should be delivered and cash marked paid
-    const orderFinal = db.prepare('SELECT status, payment_status FROM orders WHERE id = ?').get(orderId);
+    const orderFinal = await db.prepare('SELECT status, payment_status FROM orders WHERE id = ?').get(orderId);
     expect(orderFinal.status).toBe('delivered');
     expect(orderFinal.payment_status).toBe('paid');
   });
 
-  it('Step 8: Customer live tracker reflects completed delivery and receipt', () => {
-    const trackerRes = handlers.getOrderByToken(orderToken);
+  it('Step 8: Customer live tracker reflects completed delivery and receipt', async () => {
+    const trackerRes = await handlers.getOrderByToken(orderToken);
     expect(trackerRes.ok).toBe(true);
     const o = trackerRes.order;
     expect(o.status).toBe('delivered');
@@ -282,16 +282,16 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
     expect(o.total).toBe(15050);
   });
 
-  it('Step 9: Analytics reflect ₦15,050 revenue, and BAMIETECH platform staff can look up the order', () => {
+  it('Step 9: Analytics reflect ₦15,050 revenue, and BAMIETECH platform staff can look up the order', async () => {
     // 1. Restaurant owner revenue analytics
-    const reportRes = handlers.getReport(ownerActor, { tenantId, days: 7 });
+    const reportRes = await handlers.getReport(ownerActor, { tenantId, days: 7 });
     expect(reportRes.ok).toBe(true);
     expect(reportRes.report.totalSales).toBe(15050);
     expect(reportRes.report.orderCount).toBe(1);
 
     // 2. Global platform search across Nigeria by customer phone
     const platformActor = { role: 'super_admin', id: 's-super', name: 'BAMIETECH Admin' };
-    const searchRes = handlers.lookupGlobalOrder(platformActor, { query: customerPhone });
+    const searchRes = await handlers.lookupGlobalOrder(platformActor, { query: customerPhone });
     expect(searchRes.ok).toBe(true);
     expect(searchRes.orders.length).toBeGreaterThanOrEqual(1);
     const found = searchRes.orders.find((ord) => ord.id === orderId);

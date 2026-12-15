@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Lock } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useMutation, useSession } from '../api/react';
 import { DEMO_MODE } from '../config';
 import { isPlatformStaff } from '../data/platformRoles';
@@ -46,9 +46,8 @@ export default function StaffLogin() {
           <ArrowLeft size={14} /> Back to home
         </Link>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-            <img src="/rorder-logo.png" alt="roder" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover' }} />
-            <span className="avatar"><Lock size={18} /></span>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
+            <img src="/rorder-logo.png" alt="roder" style={{ height: 48, width: 'auto', borderRadius: 10, objectFit: 'contain' }} />
           </div>
           <h1>Sign in to your restaurant</h1>
           <p className="muted" style={{ marginTop: 6 }}>Sign in to manage your orders, kitchen display, and menu.</p>

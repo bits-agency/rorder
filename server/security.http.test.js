@@ -25,7 +25,7 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
   beforeAll(async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-10-26T12:00:00+01:00'));
-    seedDatabase(true);
+    await seedDatabase(true);
     process.env.PAYSTACK_SECRET_KEY = 'sk_test_integration_secret';
 
     server = createAppServer();
@@ -48,7 +48,7 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
   });
 
   it('SEC-01: /api/requestPasswordReset never leaks demoToken', async () => {
-    db.prepare('DELETE FROM rate_limits').run();
+    await db.prepare('DELETE FROM rate_limits').run();
     const res = await postApi('requestPasswordReset', { email: 'owner@afnah.ng' });
     expect(res.status).toBe(200);
     expect(res.json.ok).toBe(true);
@@ -65,7 +65,7 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
     expect(inviteRes.status).toBe(400);
     expect(inviteRes.json.ok).toBe(false);
 
-    const kitchenStaff = db.prepare("SELECT id FROM staff WHERE email = 'kitchen@afnah.ng'").get();
+    const kitchenStaff = await db.prepare("SELECT id FROM staff WHERE email = 'kitchen@afnah.ng'").get();
     const escalateRes = await postApi('updateStaff', {
       staffId: kitchenStaff.id,
       patch: { role: 'platform_admin' },
@@ -80,7 +80,7 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
   });
 
   it('SEC-04: blocks cross-tenant IDOR in saveMenuItem and saveRider', async () => {
-    const mamaItem = db.prepare("SELECT id FROM items WHERE tenant_id = 't-mamaput' LIMIT 1").get();
+    const mamaItem = await db.prepare("SELECT id FROM items WHERE tenant_id = 't-mamaput' LIMIT 1").get();
     const idorItem = await postApi('saveMenuItem', {
       tenantId: 't-afnah',
       item: {
@@ -93,7 +93,7 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
     expect(idorItem.status).toBe(404);
     expect(idorItem.json.ok).toBe(false);
 
-    const mamaRider = db.prepare("SELECT id FROM riders WHERE tenant_id = 't-mamaput' LIMIT 1").get();
+    const mamaRider = await db.prepare("SELECT id FROM riders WHERE tenant_id = 't-mamaput' LIMIT 1").get();
     const idorRider = await postApi('saveRider', {
       tenantId: 't-afnah',
       rider: {
@@ -107,8 +107,8 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
   });
 
   it('SEC-05: rejects Paystack webhooks without valid HMAC-SHA512 signature and verifies valid ones', async () => {
-    const order = db.prepare("SELECT * FROM orders WHERE tenant_id = 't-afnah' LIMIT 1").get();
-    db.prepare("UPDATE orders SET payment_status = 'unpaid' WHERE id = ?").run(order.id);
+    const order = await db.prepare("SELECT * FROM orders WHERE tenant_id = 't-afnah' LIMIT 1").get();
+    await db.prepare("UPDATE orders SET payment_status = 'unpaid' WHERE id = ?").run(order.id);
 
     const payload = JSON.stringify({
       event: 'charge.success',
@@ -143,7 +143,7 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
       body: payload,
     });
     expect(okRes.status).toBe(200);
-    const updated = db.prepare('SELECT payment_status FROM orders WHERE id = ?').get(order.id);
+    const updated = await db.prepare('SELECT payment_status FROM orders WHERE id = ?').get(order.id);
     expect(updated.payment_status).toBe('paid');
   });
 
@@ -166,8 +166,8 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
   });
 
   it('BE-01 & SEC-07: blocks negative qty, hidden items, unverified cash OTP, and OTP brute force', async () => {
-    const item = handlers.getMenu('t-afnah').items.find((m) => m.modifierGroups.length === 0);
-    const zone = handlers.getTenantBySlug('afnah-dutse').tenant.zones[0];
+    const item = (await handlers.getMenu('t-afnah')).items.find((m) => m.modifierGroups.length === 0);
+    const zone = (await handlers.getTenantBySlug('afnah-dutse')).tenant.zones[0];
 
     const negQty = await postApi('placeOrder', {
       tenantId: 't-afnah',
@@ -218,7 +218,7 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
     expect(Array.isArray(rep.json.busiestHours)).toBe(true);
 
     // Kitchen cannot dispatch ready orders
-    const readyOrder = db.prepare("SELECT id FROM orders WHERE tenant_id = 't-afnah' AND status = 'preparing' LIMIT 1").get();
+    const readyOrder = await db.prepare("SELECT id FROM orders WHERE tenant_id = 't-afnah' AND status = 'preparing' LIMIT 1").get();
     await postApi('transition', { orderId: readyOrder.id, action: 'ready' }, { cookie: kitchenCookie });
     const kitchenDispatch = await postApi('transition', {
       orderId: readyOrder.id,
@@ -256,8 +256,8 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
     expect(upd.status).toBe(200);
     expect(upd.json.tenant.requireDeliveryOtp).toBe(true);
 
-    const item = handlers.getMenu('t-afnah').items.find((m) => m.modifierGroups.length === 0);
-    const zone = handlers.getTenantBySlug('afnah-dutse').tenant.zones[0];
+    const item = (await handlers.getMenu('t-afnah')).items.find((m) => m.modifierGroups.length === 0);
+    const zone = (await handlers.getTenantBySlug('afnah-dutse')).tenant.zones[0];
     const placed = await postApi('placeOrder', {
       tenantId: 't-afnah',
       draft: {
@@ -302,7 +302,7 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
 
   it('DB-03: anonymizes closed order customer PII older than 180 days', async () => {
     const oldTs = Date.now() - (185 * 24 * 60 * 60 * 1000);
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO orders (
         id, tenant_id, token, status, order_type, delivery_mode, customer_name, customer_phone, address, landmark,
         payment_method, payment_status, eta_minutes, subtotal, vat, delivery_fee, total, created_at
@@ -312,8 +312,8 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
       )
     `).run(oldTs);
 
-    handlers.cleanupExpiredRecords();
-    const row = db.prepare("SELECT customer_name, customer_phone, address, landmark, total FROM orders WHERE id = 'AFN-OLD-PII'").get();
+    await handlers.cleanupExpiredRecords();
+    const row = await db.prepare("SELECT customer_name, customer_phone, address, landmark, total FROM orders WHERE id = 'AFN-OLD-PII'").get();
     expect(row.customer_name).toBe('Anonymized Customer');
     expect(row.customer_phone).toBe('0000000000');
     expect(row.address).toBe('Anonymized');
@@ -322,7 +322,7 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
   });
 
   it('ARCH/PAY: card orders start in awaiting_payment, transition on verified webhook, and block reference replay', async () => {
-    const item = handlers.getMenu('t-afnah').items.find((m) => m.modifierGroups.length === 0);
+    const item = (await handlers.getMenu('t-afnah')).items.find((m) => m.modifierGroups.length === 0);
     const cardDraft = {
       lines: [{ itemId: item.id, qty: 1, modifiers: [] }],
       orderType: 'pickup',
@@ -393,9 +393,9 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
 
   it('SEC-03/SEC-04: hashes session tokens at rest, rejects arbitrary .onrender.com origins, and scopes KYC approval', async () => {
     const rawCookieToken = ownerCookie.split('=')[1];
-    expect(db.prepare('SELECT token FROM sessions WHERE token = ?').get(rawCookieToken)).toBeUndefined();
+    expect(await db.prepare('SELECT token FROM sessions WHERE token = ?').get(rawCookieToken)).toBeUndefined();
     const hashed = createHash('sha256').update(rawCookieToken).digest('hex');
-    expect(db.prepare('SELECT token FROM sessions WHERE token = ?').get(hashed)?.token).toBe(hashed);
+    expect((await db.prepare('SELECT token FROM sessions WHERE token = ?').get(hashed))?.token).toBe(hashed);
 
     const evilCorsPreflight = await fetch(`${baseUrl}/api/getSession`, {
       method: 'OPTIONS',
@@ -413,9 +413,10 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
     expect(evilCorsPost.headers.get('content-security-policy')).toContain("default-src 'self'");
 
     // support_agent cannot approve/reject tenant KYC
-    db.prepare(`
-      INSERT OR REPLACE INTO staff (id, tenant_id, name, email, password, role, active, created_at)
+    await db.prepare(`
+      INSERT INTO staff (id, tenant_id, name, email, password, role, active, created_at)
       VALUES ('s-support-test', NULL, 'Support Agent', 'support-test@rorder.ng', ?, 'support_agent', 1, ?)
+      ON CONFLICT (id) DO UPDATE SET password = excluded.password, role = excluded.role, active = excluded.active
     `).run(handlers.hashPassword('support-pass-123'), Date.now());
     const supportLogin = await postApi('login', { email: 'support-test@rorder.ng', password: 'support-pass-123' });
     const supportCookie = supportLogin.headers.get('set-cookie')?.split(';')[0] || '';
@@ -425,9 +426,9 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
   });
 
   it('BE-02/DB-01/QA-01: enforces plan staffCap, validates remitRiderCash, aggregates reports, and serves SSE/uploads', async () => {
-    const origPlan = db.prepare("SELECT plan FROM tenants WHERE id = 't-afnah'").get().plan;
+    const origPlan = (await db.prepare("SELECT plan FROM tenants WHERE id = 't-afnah'").get()).plan;
     try {
-      db.prepare("UPDATE tenants SET plan = 'free' WHERE id = 't-afnah'").run();
+      await db.prepare("UPDATE tenants SET plan = 'free' WHERE id = 't-afnah'").run();
       const capRes = await postApi('inviteStaff', {
         tenantId: 't-afnah',
         name: 'Extra Staff',
@@ -437,10 +438,10 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
       expect(capRes.status).toBe(400);
       expect(capRes.json.code).toBe('PLAN_LIMIT');
     } finally {
-      db.prepare("UPDATE tenants SET plan = ? WHERE id = 't-afnah'").run(origPlan);
+      await db.prepare("UPDATE tenants SET plan = ? WHERE id = 't-afnah'").run(origPlan);
     }
 
-    const riders = db.prepare("SELECT id FROM riders WHERE tenant_id = 't-afnah'").all();
+    const riders = await db.prepare("SELECT id FROM riders WHERE tenant_id = 't-afnah'").all();
     if (riders.length > 0) {
       const badRemit = await postApi('remitRiderCash', {
         tenantId: 't-afnah',
@@ -477,7 +478,7 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
   });
 
   it('ISOLATION/COVER: unauth updateMenuItem returns 401, blocks customDomain hijacking, and updates storefront cover photo', async () => {
-    const item = handlers.getMenu('t-afnah').items[0];
+    const item = (await handlers.getMenu('t-afnah')).items[0];
     const unauthMenu = await postApi('updateMenuItem', { itemId: item.id, patch: { isAvailable: false } });
     expect(unauthMenu.status).toBe(401);
     expect(unauthMenu.json.code).toBe('UNAUTHORIZED');
@@ -510,14 +511,14 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
       patch: { heroImage: '/uploads/new-cover.jpg' },
     }, { cookie: ownerCookie });
     expect(ownCover.status).toBe(200);
-    expect(handlers.getTenantBySlug('afnah-dutse').tenant.heroImage).toBe('/uploads/new-cover.jpg');
+    expect((await handlers.getTenantBySlug('afnah-dutse')).tenant.heroImage).toBe('/uploads/new-cover.jpg');
 
     const clearCover = await postApi('updateTenant', {
       tenantId: 't-afnah',
       patch: { heroImage: '' },
     }, { cookie: ownerCookie });
     expect(clearCover.status).toBe(200);
-    expect(handlers.getTenantBySlug('afnah-dutse').tenant.heroImage).toBe('');
+    expect((await handlers.getTenantBySlug('afnah-dutse')).tenant.heroImage).toBe('');
   });
 
   it('SEO/GEO: serves dynamic sitemap.xml, canonical 301 redirect for www, and SSR JSON-LD meta tags', async () => {
@@ -590,8 +591,8 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
     expect(reservedSignup.json.tenant.slug).not.toBe('admin');
 
     // Reserved slug lookup is rejected directly
-    expect(handlers.getTenantBySlug('admin').ok).toBe(false);
-    expect(handlers.getTenantBySlug('pricing').ok).toBe(false);
+    expect((await handlers.getTenantBySlug('admin')).ok).toBe(false);
+    expect((await handlers.getTenantBySlug('pricing')).ok).toBe(false);
 
     // SSR HTML injects route-specific canonical, OG 1200x630 image, and JSON-LD @graph
     const homeHtml = await (await fetch(`${baseUrl}/`)).text();

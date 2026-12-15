@@ -6,29 +6,29 @@ import { PHONE_PATTERN, phoneDigits } from '../../src/utils/pricing.js';
 import { isReservedSlug, slugifyName } from '../../src/utils/slugs.js';
 import { canBillRole, DAY_MS, fail, hashPassword, hitRateLimit, isPlatformActor, isSuperAdminRole, isTenantStr, normalizePlanId, ok, PLATFORM_ROLES } from './utils.js';
 
-export function listTenantStats(actor) {
+export async function listTenantStats(actor) {
   if (!isPlatformActor(actor)) return fail('FORBIDDEN', 'Platform staff only.');
 
   const cutoff30d = Date.now() - 30 * 86400000;
-  const tenants = db.prepare('SELECT * FROM tenants ORDER BY created_at DESC').all();
-  const kycRows = db.prepare('SELECT tenant_id, status, nin_masked, owner_name, created_at FROM tenant_kyc').all();
+  const tenants = await db.prepare('SELECT * FROM tenants ORDER BY created_at DESC').all();
+  const kycRows = await db.prepare('SELECT tenant_id, status, nin_masked, owner_name, created_at FROM tenant_kyc').all();
   const kycByTenant = new Map(kycRows.map((k) => [k.tenant_id, k]));
 
-  const orderAgg = db.prepare(`
+  const orderAgg = await db.prepare(`
     SELECT tenant_id,
-           COUNT(*) as totalOrders,
-           SUM(CASE WHEN status NOT IN ('delivered', 'collected', 'cancelled', 'expired') THEN 1 ELSE 0 END) as liveOrders,
-           SUM(CASE WHEN status IN ('delivered', 'collected') AND created_at >= ? THEN total ELSE 0 END) as sales30d,
-           MAX(created_at) as lastOrderAt
+           COUNT(*) AS "totalOrders",
+           SUM(CASE WHEN status NOT IN ('delivered', 'collected', 'cancelled', 'expired') THEN 1 ELSE 0 END) AS "liveOrders",
+           SUM(CASE WHEN status IN ('delivered', 'collected') AND created_at >= ? THEN total ELSE 0 END) AS "sales30d",
+           MAX(created_at) AS "lastOrderAt"
     FROM orders
     GROUP BY tenant_id
   `).all(cutoff30d);
   const orderStatsByTenant = new Map(orderAgg.map((r) => [r.tenant_id, r]));
 
-  const itemAgg = db.prepare('SELECT tenant_id, COUNT(*) as count FROM items GROUP BY tenant_id').all();
+  const itemAgg = await db.prepare('SELECT tenant_id, COUNT(*) as count FROM items GROUP BY tenant_id').all();
   const itemsByTenant = new Map(itemAgg.map((r) => [r.tenant_id, r.count]));
 
-  const staffAgg = db.prepare('SELECT tenant_id, COUNT(*) as count FROM staff WHERE tenant_id IS NOT NULL GROUP BY tenant_id').all();
+  const staffAgg = await db.prepare('SELECT tenant_id, COUNT(*) as count FROM staff WHERE tenant_id IS NOT NULL GROUP BY tenant_id').all();
   const staffByTenant = new Map(staffAgg.map((r) => [r.tenant_id, r.count]));
 
   const rows = tenants.map((t) => {
@@ -65,58 +65,58 @@ export function listTenantStats(actor) {
   return ok({ rows });
 }
 
-export function listLeads(actor) {
+export async function listLeads(actor) {
   if (!isPlatformActor(actor)) return fail('FORBIDDEN', 'Platform staff only.');
-  const leads = db.prepare('SELECT * FROM leads ORDER BY created_at DESC').all();
+  const leads = await db.prepare('SELECT * FROM leads ORDER BY created_at DESC').all();
   return ok({ leads });
 }
 
-export function submitLead({ name, restaurant, phone, city }) {
+export async function submitLead({ name, restaurant, phone, city }) {
   if (!isTenantStr(name, 2, 80)) return fail('VALIDATION', 'Enter your name.', 'name');
   if (!isTenantStr(restaurant, 2, 80)) return fail('VALIDATION', 'Enter your restaurant’s name.', 'restaurant');
   if (!PHONE_PATTERN.test(String(phone ?? '').trim())) return fail('VALIDATION', 'Enter a valid WhatsApp number.', 'phone');
   if (!isTenantStr(city, 2, 60)) return fail('VALIDATION', 'Enter your city.', 'city');
 
   const key = phoneDigits(phone).slice(-10) || phone.trim();
-  const rl = hitRateLimit('lead', key, 3, 60 * 60 * 1000);
+  const rl = await hitRateLimit('lead', key, 3, 60 * 60 * 1000);
   if (rl.limited) return ok({ duplicate: true });
 
   const id = `lead-${randomBytes(4).toString('hex')}`;
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO leads (id, name, restaurant, phone, city, status, created_at)
     VALUES (?, ?, ?, ?, ?, 'new', ?)
   `).run(id, name.trim(), restaurant.trim(), phone.trim(), city.trim(), Date.now());
   return ok();
 }
 
-export function setLeadStatus(actor, { leadId, status }) {
+export async function setLeadStatus(actor, { leadId, status }) {
   if (!isPlatformActor(actor) || !canBillRole(actor.role)) return fail('FORBIDDEN', 'Operations or Superadmin only.');
   if (!['new', 'contacted', 'won', 'lost'].includes(status)) return fail('VALIDATION', 'Invalid lead status.');
-  db.prepare('UPDATE leads SET status = ? WHERE id = ?').run(status, leadId);
+  await db.prepare('UPDATE leads SET status = ? WHERE id = ?').run(status, leadId);
   return ok();
 }
 
-export function setTenantStatus(actor, { tenantId, status }) {
+export async function setTenantStatus(actor, { tenantId, status }) {
   if (!isPlatformActor(actor) || !canBillRole(actor.role)) return fail('FORBIDDEN', 'Operations or Superadmin only.');
   if (!['active', 'suspended'].includes(status)) return fail('VALIDATION', 'Invalid status.');
-  db.prepare('UPDATE tenants SET status = ? WHERE id = ?').run(status, tenantId);
+  await db.prepare('UPDATE tenants SET status = ? WHERE id = ?').run(status, tenantId);
   realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
   return ok();
 }
 
-export function setTenantPlan(actor, { tenantId, plan, cycle }) {
+export async function setTenantPlan(actor, { tenantId, plan, cycle }) {
   if (!isPlatformActor(actor) || !canBillRole(actor.role)) return fail('FORBIDDEN', 'Operations or Superadmin only.');
   const cleanPlan = normalizePlanId(plan);
   if (!cleanPlan) return fail('VALIDATION', 'Invalid plan.');
   const durationDays = cycle === 'yearly' ? 365 : cycle === 'half_yearly' ? 180 : 30;
   const renewsAt = new Date(Date.now() + durationDays * 86400000).toISOString();
-  db.prepare('UPDATE tenants SET plan = ?, subscription_status = ?, subscription_renews_at = ? WHERE id = ?')
+  await db.prepare('UPDATE tenants SET plan = ?, subscription_status = ?, subscription_renews_at = ? WHERE id = ?')
     .run(cleanPlan, 'active', renewsAt, tenantId);
   realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
   return ok({ renewsAt });
 }
 
-export function createTenant(actor, { name, city, phone, ownerName, email, password, plan, cycle, paymentMethod, amountPaid, reference, note }) {
+export async function createTenant(actor, { name, city, phone, ownerName, email, password, plan, cycle, paymentMethod, amountPaid, reference, note }) {
   if (!isPlatformActor(actor) || !canBillRole(actor.role)) return fail('FORBIDDEN', 'Operations or Superadmin only.');
   if (!isTenantStr(name, 2, 60)) return fail('VALIDATION', 'Enter the restaurant name.', 'name');
   if (!isTenantStr(city, 2, 60)) return fail('VALIDATION', 'Enter the city.', 'city');
@@ -135,20 +135,20 @@ export function createTenant(actor, { name, city, phone, ownerName, email, passw
   const now = Date.now();
   const renewsAt = new Date(now + durationDays * 86400000).toISOString();
 
-  const created = withTransaction(() => {
-    const exists = db.prepare('SELECT id FROM tenants WHERE lower(slug) = ?').get(slug);
+  const created = await withTransaction(async () => {
+    const exists = await db.prepare('SELECT id FROM tenants WHERE lower(slug) = ?').get(slug);
     if (exists) return fail('CONFLICT', 'A restaurant with a similar name already exists.', 'name');
 
-    const staffExists = db.prepare('SELECT id FROM staff WHERE lower(email) = ?').get(cleanEmail);
+    const staffExists = await db.prepare('SELECT id FROM staff WHERE lower(email) = ?').get(cleanEmail);
     if (staffExists) return fail('CONFLICT', 'An account with this email already exists.', 'email');
 
     const tenantId = `t-${slug}`;
     let code = (name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'RST').padEnd(3, 'X');
-    while (db.prepare('SELECT id FROM tenants WHERE code = ?').get(code)) {
+    while (await db.prepare('SELECT id FROM tenants WHERE code = ?').get(code)) {
       code = `${code.slice(0, 2)}${randomBytes(2).toString('hex').slice(0, 2).toUpperCase()}`;
     }
 
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO tenants (
         id, slug, code, name, city, brand_color, address, phone, accepting_orders,
         accept_window_min, delivery_fee, vat_rate, min_order, eta_delivery, eta_pickup,
@@ -161,27 +161,27 @@ export function createTenant(actor, { name, city, phone, ownerName, email, passw
     `).run(tenantId, slug, code, name.trim(), city.trim(), city.trim(), phone.trim(), selectedPlan, renewsAt, now);
 
     const staffId = `s-${randomBytes(4).toString('hex')}`;
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO staff (id, tenant_id, name, email, password, role, active, created_at)
       VALUES (?, ?, ?, ?, ?, 'owner', 1, ?)
     `).run(staffId, tenantId, ownerName.trim(), cleanEmail, hashPassword(password), now);
 
-    const insertHour = db.prepare('INSERT OR IGNORE INTO tenant_hours (tenant_id, dow, open, close, closed) VALUES (?, ?, ?, ?, ?)');
+    const insertHour = db.prepare('INSERT INTO tenant_hours (tenant_id, dow, open, close, closed) VALUES (?, ?, ?, ?, ?) ON CONFLICT (tenant_id, dow) DO NOTHING');
     for (const dow of ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']) {
-      insertHour.run(tenantId, dow, '09:00', '22:00', 0);
+      await insertHour.run(tenantId, dow, '09:00', '22:00', 0);
     }
 
-    const insertCat = db.prepare('INSERT OR IGNORE INTO categories (id, tenant_id, name, sort) VALUES (?, ?, ?, ?)');
-    insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Main Dishes', 0);
-    insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Sides & Extras', 1);
-    insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Drinks', 2);
+    const insertCat = db.prepare('INSERT INTO categories (id, tenant_id, name, sort) VALUES (?, ?, ?, ?) ON CONFLICT (tenant_id, id) DO NOTHING');
+    await insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Main Dishes', 0);
+    await insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Sides & Extras', 1);
+    await insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Drinks', 2);
 
-    db.prepare('INSERT OR IGNORE INTO delivery_zones (id, tenant_id, name, fee, sort) VALUES (?, ?, ?, ?, ?)')
+    await db.prepare('INSERT INTO delivery_zones (id, tenant_id, name, fee, sort) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING')
       .run(`z-${randomBytes(4).toString('hex')}`, tenantId, 'Standard / Citywide Delivery', 1500, 0);
 
     if (amountPaid && Number(amountPaid) > 0) {
       const invId = `inv-${randomBytes(4).toString('hex')}`;
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO tenant_invoices (id, tenant_id, plan, cycle, amount, reference, payment_method, status, recorded_by, note, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, 'paid', ?, ?, ?)
       `).run(
@@ -209,13 +209,13 @@ export function createTenant(actor, { name, city, phone, ownerName, email, passw
 
 // ── BAMIETECH Team Management (Superadmin Only) ───────────────────────────────
 
-export function listPlatformStaff(actor) {
+export async function listPlatformStaff(actor) {
   if (!isPlatformActor(actor) || !isSuperAdminRole(actor.role)) return fail('FORBIDDEN', 'Superadmin only.');
-  const staff = db.prepare('SELECT id, name, email, role, active, created_at FROM staff WHERE tenant_id IS NULL ORDER BY created_at DESC').all();
+  const staff = await db.prepare('SELECT id, name, email, role, active, created_at FROM staff WHERE tenant_id IS NULL ORDER BY created_at DESC').all();
   return ok({ staff });
 }
 
-export function createPlatformStaff(actor, { name, email, password, role }) {
+export async function createPlatformStaff(actor, { name, email, password, role }) {
   if (!isPlatformActor(actor) || !isSuperAdminRole(actor.role)) return fail('FORBIDDEN', 'Superadmin only.');
   if (!name || name.trim().length < 2) return fail('VALIDATION', 'Enter full name.', 'name');
   const cleanEmail = String(email || '').trim().toLowerCase();
@@ -223,12 +223,12 @@ export function createPlatformStaff(actor, { name, email, password, role }) {
   if (!password || password.length < 8) return fail('VALIDATION', 'Password must be at least 8 characters.', 'password');
   if (!PLATFORM_ROLES.includes(role)) return fail('VALIDATION', 'Invalid internal role.', 'role');
 
-  const exists = db.prepare('SELECT id FROM staff WHERE lower(email) = ?').get(cleanEmail);
+  const exists = await db.prepare('SELECT id FROM staff WHERE lower(email) = ?').get(cleanEmail);
   if (exists) return fail('CONFLICT', 'An account with this email already exists.', 'email');
 
   const id = `s-plat-${randomBytes(4).toString('hex')}`;
   const now = Date.now();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO staff (id, tenant_id, name, email, password, role, active, created_at)
     VALUES (?, NULL, ?, ?, ?, ?, 1, ?)
   `).run(id, name.trim(), cleanEmail, hashPassword(password), role, now);
@@ -236,20 +236,20 @@ export function createPlatformStaff(actor, { name, email, password, role }) {
   return ok({ staff: { id, name: name.trim(), email: cleanEmail, role } });
 }
 
-export function deletePlatformStaff(actor, { staffId }) {
+export async function deletePlatformStaff(actor, { staffId }) {
   if (!isPlatformActor(actor) || !isSuperAdminRole(actor.role)) return fail('FORBIDDEN', 'Superadmin only.');
   if (actor.id === staffId) return fail('FORBIDDEN', 'You cannot delete your own administrative account.');
 
-  withTransaction(() => {
-    db.prepare('DELETE FROM sessions WHERE staff_id = ?').run(staffId);
-    db.prepare('DELETE FROM staff WHERE id = ? AND tenant_id IS NULL').run(staffId);
+  await withTransaction(async () => {
+    await db.prepare('DELETE FROM sessions WHERE staff_id = ?').run(staffId);
+    await db.prepare('DELETE FROM staff WHERE id = ? AND tenant_id IS NULL').run(staffId);
   });
   return ok();
 }
 
 // ── Global Order Lookup (All Platform Staff) ──────────────────────────────────
 
-export function lookupGlobalOrder(actor, { query }) {
+export async function lookupGlobalOrder(actor, { query }) {
   if (!isPlatformActor(actor)) return fail('FORBIDDEN', 'Platform staff only.');
   const q = String(query || '').trim();
   if (!q) return ok({ orders: [] });
@@ -257,12 +257,12 @@ export function lookupGlobalOrder(actor, { query }) {
   const digits = q.replace(/\D/g, '');
   const digitsPattern = digits.length >= 6 ? `%${digits.slice(-8)}%` : null;
 
-  const orders = db.prepare(`
+  const orders = await db.prepare(`
     SELECT o.*, t.name as tenant_name, t.slug as tenant_slug, t.phone as tenant_phone, t.whatsapp as tenant_whatsapp
     FROM orders o
     JOIN tenants t ON o.tenant_id = t.id
-    WHERE o.id LIKE ? OR o.token LIKE ? OR o.customer_phone LIKE ? OR o.customer_name LIKE ?
-       OR (? IS NOT NULL AND REPLACE(REPLACE(REPLACE(REPLACE(o.customer_phone, ' ', ''), '-', ''), '+', ''), '(', '') LIKE ?)
+    WHERE o.id ILIKE ? OR o.token ILIKE ? OR o.customer_phone ILIKE ? OR o.customer_name ILIKE ?
+       OR (?::text IS NOT NULL AND REPLACE(REPLACE(REPLACE(REPLACE(o.customer_phone, ' ', ''), '-', ''), '+', ''), '(', '') LIKE ?)
     ORDER BY o.created_at DESC
     LIMIT 20
   `).all(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, digitsPattern, digitsPattern || '%');
@@ -271,7 +271,7 @@ export function lookupGlobalOrder(actor, { query }) {
   if (orders.length > 0) {
     const ids = orders.map((o) => o.id);
     const placeholders = ids.map(() => '?').join(',');
-    const allItems = db.prepare(`SELECT * FROM order_items WHERE order_id IN (${placeholders})`).all(...ids);
+    const allItems = await db.prepare(`SELECT * FROM order_items WHERE order_id IN (${placeholders})`).all(...ids);
     for (const it of allItems) {
       const list = itemsByOrder.get(it.order_id) || [];
       list.push({
@@ -314,10 +314,10 @@ export function lookupGlobalOrder(actor, { query }) {
 
 // ── Manual Subscriptions & Billing Ledger ─────────────────────────────────────
 
-export function recordManualSubscription(actor, { tenantId, plan, cycle, amount, reference, paymentMethod, note }) {
+export async function recordManualSubscription(actor, { tenantId, plan, cycle, amount, reference, paymentMethod, note }) {
   if (!isPlatformActor(actor) || !canBillRole(actor.role)) return fail('FORBIDDEN', 'Operations or Superadmin only.');
 
-  const tenant = db.prepare('SELECT id, name FROM tenants WHERE id = ?').get(tenantId);
+  const tenant = await db.prepare('SELECT id, name FROM tenants WHERE id = ?').get(tenantId);
   if (!tenant) return fail('NOT_FOUND', 'Tenant restaurant not found.');
 
   const cleanPlan = normalizePlanId(plan) || 'growth';
@@ -326,14 +326,14 @@ export function recordManualSubscription(actor, { tenantId, plan, cycle, amount,
   const renewsAt = new Date(now + durationDays * 86400000).toISOString();
   const invId = `inv-${randomBytes(4).toString('hex')}`;
 
-  withTransaction(() => {
-    db.prepare(`
+  await withTransaction(async () => {
+    await db.prepare(`
       UPDATE tenants
       SET plan = ?, subscription_status = 'active', subscription_renews_at = ?
       WHERE id = ?
     `).run(cleanPlan, renewsAt, tenantId);
 
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO tenant_invoices (id, tenant_id, plan, cycle, amount, reference, payment_method, status, recorded_by, note, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, 'paid', ?, ?, ?)
     `).run(
@@ -347,20 +347,20 @@ export function recordManualSubscription(actor, { tenantId, plan, cycle, amount,
   return ok({ id: invId, renewsAt });
 }
 
-export function listTenantInvoices(actor, { tenantId }) {
+export async function listTenantInvoices(actor, { tenantId }) {
   if (!isPlatformActor(actor) && actor?.tenantId !== tenantId) {
     return fail('FORBIDDEN', 'Access denied.');
   }
 
   const invoices = tenantId
-    ? db.prepare(`
+    ? await db.prepare(`
       SELECT i.*, t.name as tenant_name, t.slug as tenant_slug
       FROM tenant_invoices i
       JOIN tenants t ON i.tenant_id = t.id
       WHERE i.tenant_id = ?
       ORDER BY i.created_at DESC
     `).all(tenantId)
-    : db.prepare(`
+    : await db.prepare(`
       SELECT i.*, t.name as tenant_name, t.slug as tenant_slug
       FROM tenant_invoices i
       JOIN tenants t ON i.tenant_id = t.id
@@ -397,26 +397,26 @@ export async function sendTestEmail(actor, { recipient }) {
   return ok({ ...res });
 }
 
-export function listEmailLogs(actor, { limit = 50 } = {}) {
+export async function listEmailLogs(actor, { limit = 50 } = {}) {
   if (!isPlatformActor(actor)) {
     return fail('FORBIDDEN', 'Platform staff only.');
   }
-  const logs = listEmailLogsService(Math.min(200, Math.max(1, Number(limit) || 50)));
+  const logs = await listEmailLogsService(Math.min(200, Math.max(1, Number(limit) || 50)));
   return ok({ logs });
 }
 
-export function cleanupExpiredRecords() {
+export async function cleanupExpiredRecords() {
   const now = Date.now();
-  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
-  db.prepare('DELETE FROM password_resets WHERE expires_at <= ?').run(now);
-  db.prepare('DELETE FROM rate_limits WHERE reset_at <= ?').run(now);
-  db.prepare('DELETE FROM idempotency_keys WHERE created_at <= ?').run(now - DAY_MS);
-  db.prepare('DELETE FROM phone_verifications WHERE sent_at <= ? AND (verified_until IS NULL OR verified_until <= ?)').run(now - 7 * DAY_MS, now);
-  db.prepare('DELETE FROM email_logs WHERE created_at <= ?').run(now - 90 * DAY_MS);
+  await db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
+  await db.prepare('DELETE FROM password_resets WHERE expires_at <= ?').run(now);
+  await db.prepare('DELETE FROM rate_limits WHERE reset_at <= ?').run(now);
+  await db.prepare('DELETE FROM idempotency_keys WHERE created_at <= ?').run(now - DAY_MS);
+  await db.prepare('DELETE FROM phone_verifications WHERE sent_at <= ? AND (verified_until IS NULL OR verified_until <= ?)').run(now - 7 * DAY_MS, now);
+  await db.prepare('DELETE FROM email_logs WHERE created_at <= ?').run(now - 90 * DAY_MS);
 
   // NDPA 180-day closed-order PII anonymization (retains aggregated accounting totals)
   const piiCutoff = now - 180 * DAY_MS;
-  db.prepare(`
+  await db.prepare(`
     UPDATE orders
     SET customer_name = 'Anonymized Customer',
         customer_phone = '0000000000',
@@ -429,12 +429,12 @@ export function cleanupExpiredRecords() {
 }
 
 let lastExpirySweep = 0;
-export function processSubscriptionExpiries(force = false) {
+export async function processSubscriptionExpiries(force = false) {
   const now = Date.now();
   if (!force && now - lastExpirySweep < 6 * 60 * 60 * 1000) return { checked: 0, reminded: 0, expired: 0 };
   lastExpirySweep = now;
 
-  const paidTenants = db.prepare(`
+  const paidTenants = await db.prepare(`
     SELECT id, slug, name, plan, subscription_status, subscription_renews_at, expiry_reminded_at
     FROM tenants
     WHERE status = 'active' AND plan NOT IN ('free', 'pilot') AND subscription_renews_at IS NOT NULL
@@ -449,17 +449,17 @@ export function processSubscriptionExpiries(force = false) {
 
     // Mark expired after 3-day grace window past renewal date
     if (daysLeft <= -3 && t.subscription_status !== 'expired') {
-      db.prepare("UPDATE tenants SET subscription_status = 'expired' WHERE id = ?").run(t.id);
+      await db.prepare("UPDATE tenants SET subscription_status = 'expired' WHERE id = ?").run(t.id);
       expired += 1;
     }
 
     // Send reminder email once per 7 days when within 3 days of expiry
     const recentlyReminded = t.expiry_reminded_at && (now - Number(t.expiry_reminded_at) < 7 * DAY_MS);
     if (daysLeft <= 3 && !recentlyReminded) {
-      const owner = db.prepare("SELECT name, email FROM staff WHERE tenant_id = ? AND role = 'owner' AND active = 1 ORDER BY created_at ASC LIMIT 1").get(t.id);
+      const owner = await db.prepare("SELECT name, email FROM staff WHERE tenant_id = ? AND role = 'owner' AND active = 1 ORDER BY created_at ASC LIMIT 1").get(t.id);
       if (owner?.email) {
         const planLabel = t.plan === 'enterprise' ? 'Enterprise' : 'Growth';
-        db.prepare('UPDATE tenants SET expiry_reminded_at = ? WHERE id = ?').run(now, t.id);
+        await db.prepare('UPDATE tenants SET expiry_reminded_at = ? WHERE id = ?').run(now, t.id);
         sendSubscriptionExpiryEmail({
           to: owner.email,
           ownerName: owner.name,

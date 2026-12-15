@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, UtensilsCrossed } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useMutation, useSession } from '../api/react';
 import { getPlan } from '../data/plans';
 import { PHONE_PATTERN } from '../utils/pricing';
@@ -88,9 +88,8 @@ export default function Signup() {
         </Link>
 
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-            <img src="/rorder-logo.png" alt="roder" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover' }} />
-            <span className="avatar"><UtensilsCrossed size={18} /></span>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
+            <img src="/rorder-logo.png" alt="roder" style={{ height: 48, width: 'auto', borderRadius: 10, objectFit: 'contain' }} />
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { db, withTransaction } from './db.js';
+import { seedDatabase } from './seed.js';
 import {
   validateNinFormat,
   hashNin,
@@ -14,6 +15,9 @@ import {
 } from './handlers.js';
 
 describe('KYC & Anti-Fraud Engine', () => {
+  beforeAll(async () => {
+    await seedDatabase();
+  });
   describe('Format Validation & Masking', () => {
     it('accepts strictly 11 numeric digits', () => {
       expect(validateNinFormat('12345678901')).toBe(true);
@@ -50,21 +54,21 @@ describe('KYC & Anti-Fraud Engine', () => {
     const ninA = '11223344556';
     const ninB = '99887766554';
 
-    beforeEach(() => {
-      db.prepare('DELETE FROM tenant_kyc WHERE tenant_id IN (?, ?) OR nin_hash IN (?, ?)').run(testTenant1, testTenant2, hashNin(ninA), hashNin(ninB));
-      db.prepare('DELETE FROM tenants WHERE id IN (?, ?)').run(testTenant1, testTenant2);
+    beforeEach(async () => {
+      await db.prepare('DELETE FROM tenant_kyc WHERE tenant_id IN (?, ?) OR nin_hash IN (?, ?)').run(testTenant1, testTenant2, hashNin(ninA), hashNin(ninB));
+      await db.prepare('DELETE FROM tenants WHERE id IN (?, ?)').run(testTenant1, testTenant2);
 
       const now = Date.now();
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO tenants (id, slug, code, name, city, address, phone, kyc_status, accepting_orders, created_at)
         VALUES (?, 'kyc-slug-1', 'KC1', 'KYC Test 1', 'Lagos', '12 Marina St', '+2348011112222', 'unverified', 0, ?),
                (?, 'kyc-slug-2', 'KC2', 'KYC Test 2', 'Abuja', '44 Wuse Rd', '+2348033334444', 'unverified', 0, ?)
       `).run(testTenant1, now, testTenant2, now);
     });
 
-    afterEach(() => {
-      db.prepare('DELETE FROM tenant_kyc WHERE tenant_id IN (?, ?) OR nin_hash IN (?, ?)').run(testTenant1, testTenant2, hashNin(ninA), hashNin(ninB));
-      db.prepare('DELETE FROM tenants WHERE id IN (?, ?)').run(testTenant1, testTenant2);
+    afterEach(async () => {
+      await db.prepare('DELETE FROM tenant_kyc WHERE tenant_id IN (?, ?) OR nin_hash IN (?, ?)').run(testTenant1, testTenant2, hashNin(ninA), hashNin(ninB));
+      await db.prepare('DELETE FROM tenants WHERE id IN (?, ?)').run(testTenant1, testTenant2);
     });
 
     it('verifies owner NIN and updates tenant kyc_status', async () => {
@@ -103,40 +107,40 @@ describe('KYC & Anti-Fraud Engine', () => {
   });
 
   describe('ACID Transactions & Atomicity', () => {
-    it('commits atomic modifications within withTransaction', () => {
+    it('commits atomic modifications within withTransaction', async () => {
       const testId = 't-atom-commit-' + Math.random().toString(36).slice(2, 6);
       const now = Date.now();
-      withTransaction(() => {
-        db.prepare(`
+      await withTransaction(async () => {
+        await db.prepare(`
           INSERT INTO tenants (id, slug, code, name, city, address, phone, kyc_status, created_at)
           VALUES (?, ?, ?, 'Atom Tenant', 'Kano', '1 Atom St', '+2348000000000', 'verified', ?)
         `).run(testId, 'slug-' + testId, 'CD-' + testId.slice(-3).toUpperCase(), now);
       });
 
-      const found = db.prepare('SELECT * FROM tenants WHERE id = ?').get(testId);
+      const found = await db.prepare('SELECT * FROM tenants WHERE id = ?').get(testId);
       expect(found).toBeDefined();
       expect(found.name).toBe('Atom Tenant');
 
       // Cleanup
-      db.prepare('DELETE FROM tenants WHERE id = ?').run(testId);
+      await db.prepare('DELETE FROM tenants WHERE id = ?').run(testId);
     });
 
-    it('rolls back completely when an error occurs within withTransaction', () => {
+    it('rolls back completely when an error occurs within withTransaction', async () => {
       const testId = 't-atom-rollback-' + Math.random().toString(36).slice(2, 6);
       const now = Date.now();
 
-      expect(() => {
-        withTransaction(() => {
-          db.prepare(`
+      await expect(
+        withTransaction(async () => {
+          await db.prepare(`
             INSERT INTO tenants (id, slug, code, name, city, address, phone, kyc_status, created_at)
             VALUES (?, ?, ?, 'Rollback Tenant', 'Kaduna', '2 Rollback Way', '+2348000000001', 'verified', ?)
           `).run(testId, 'slug-' + testId, 'RB-' + testId.slice(-3).toUpperCase(), now);
 
           throw new Error('Forced failure to trigger rollback');
-        });
-      }).toThrow('Forced failure to trigger rollback');
+        })
+      ).rejects.toThrow('Forced failure to trigger rollback');
 
-      const found = db.prepare('SELECT * FROM tenants WHERE id = ?').get(testId);
+      const found = await db.prepare('SELECT * FROM tenants WHERE id = ?').get(testId);
       expect(found).toBeUndefined();
     });
   });
@@ -145,28 +149,28 @@ describe('KYC & Anti-Fraud Engine', () => {
     const unverifiedId = 't-unverified-gate';
     const verifiedId = 't-verified-gate';
 
-    beforeEach(() => {
-      db.prepare('DELETE FROM orders WHERE tenant_id IN (?, ?)').run(unverifiedId, verifiedId);
-      db.prepare('DELETE FROM tenant_kyc WHERE tenant_id IN (?, ?)').run(unverifiedId, verifiedId);
-      db.prepare('DELETE FROM tenants WHERE id IN (?, ?)').run(unverifiedId, verifiedId);
+    beforeEach(async () => {
+      await db.prepare('DELETE FROM orders WHERE tenant_id IN (?, ?)').run(unverifiedId, verifiedId);
+      await db.prepare('DELETE FROM tenant_kyc WHERE tenant_id IN (?, ?)').run(unverifiedId, verifiedId);
+      await db.prepare('DELETE FROM tenants WHERE id IN (?, ?)').run(unverifiedId, verifiedId);
 
       const now = Date.now();
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO tenants (id, slug, code, name, city, address, phone, kyc_status, accepting_orders, created_at)
         VALUES (?, 'unver-gate', 'UG1', 'Unverified Restaurant', 'Ibadan', '5 Gate St', '+2348022223333', 'unverified', 0, ?),
                (?, 'ver-gate', 'VG1', 'Verified Restaurant', 'Abuja', '10 Gate St', '+2348033334444', 'verified', 1, ?)
       `).run(unverifiedId, now, verifiedId, now);
     });
 
-    afterEach(() => {
-      db.prepare('DELETE FROM orders WHERE tenant_id IN (?, ?)').run(unverifiedId, verifiedId);
-      db.prepare('DELETE FROM tenant_kyc WHERE tenant_id IN (?, ?)').run(unverifiedId, verifiedId);
-      db.prepare('DELETE FROM tenants WHERE id IN (?, ?)').run(unverifiedId, verifiedId);
+    afterEach(async () => {
+      await db.prepare('DELETE FROM orders WHERE tenant_id IN (?, ?)').run(unverifiedId, verifiedId);
+      await db.prepare('DELETE FROM tenant_kyc WHERE tenant_id IN (?, ?)').run(unverifiedId, verifiedId);
+      await db.prepare('DELETE FROM tenants WHERE id IN (?, ?)').run(unverifiedId, verifiedId);
     });
 
-    it('forbids unverified restaurant from setting acceptingOrders to true', () => {
+    it('forbids unverified restaurant from setting acceptingOrders to true', async () => {
       const ownerActor = { kind: 'tenant', role: 'owner', tenantId: unverifiedId, name: 'Owner' };
-      const res = updateTenant(ownerActor, {
+      const res = await updateTenant(ownerActor, {
         tenantId: unverifiedId,
         patch: { acceptingOrders: true },
       });
@@ -176,8 +180,8 @@ describe('KYC & Anti-Fraud Engine', () => {
       expect(res.error).toMatch(/Identity.*verification/i);
     });
 
-    it('rejects order placement if restaurant is not verified', () => {
-      const menuRes = getMenu('t-afnah');
+    it('rejects order placement if restaurant is not verified', async () => {
+      const menuRes = await getMenu('t-afnah');
       const firstItem = menuRes.items[0];
 
       const draft = {
@@ -187,7 +191,7 @@ describe('KYC & Anti-Fraud Engine', () => {
         paymentMethod: 'cash',
       };
 
-      const orderRes = placeOrder({
+      const orderRes = await placeOrder({
         tenantId: unverifiedId,
         draft,
       });
@@ -207,13 +211,13 @@ describe('KYC & Anti-Fraud Engine', () => {
 
       expect(kycRes.ok).toBe(true);
 
-      const updateRes = updateTenant(ownerActor, {
+      const updateRes = await updateTenant(ownerActor, {
         tenantId: unverifiedId,
         patch: { acceptingOrders: true },
       });
       expect(updateRes.ok).toBe(true);
 
-      const tenant = db.prepare('SELECT accepting_orders, kyc_status FROM tenants WHERE id = ?').get(unverifiedId);
+      const tenant = await db.prepare('SELECT accepting_orders, kyc_status FROM tenants WHERE id = ?').get(unverifiedId);
       expect(tenant.accepting_orders).toBe(1);
       expect(tenant.kyc_status).toBe('verified');
     });

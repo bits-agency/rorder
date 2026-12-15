@@ -18,8 +18,8 @@ export const DEFAULT_WEEKLY_HOURS = {
   sat: { open: '09:00', close: '22:00', closed: false },
 };
 
-export function getTenantHours(tenantId) {
-  const rows = db.prepare('SELECT * FROM tenant_hours WHERE tenant_id = ?').all(tenantId);
+export async function getTenantHours(tenantId) {
+  const rows = await db.prepare('SELECT * FROM tenant_hours WHERE tenant_id = ?').all(tenantId);
   const hours = { ...DEFAULT_WEEKLY_HOURS };
   for (const h of rows) {
     hours[h.dow] = { open: h.open, close: h.close, closed: !!h.closed };
@@ -27,21 +27,21 @@ export function getTenantHours(tenantId) {
   return hours;
 }
 
-export function getTenantBySlug(slug) {
+export async function getTenantBySlug(slug) {
   const clean = typeof slug === 'string' ? slug.trim().toLowerCase() : '';
   if (!clean || clean.length > 253) return fail('NOT_FOUND', 'Restaurant not found.');
   // Block reserved platform words from ever resolving as a tenant slug (custom domains contain a dot).
   if (!clean.includes('.') && isReservedSlug(clean)) return fail('NOT_FOUND', 'Restaurant not found.');
 
-  const t = db.prepare('SELECT * FROM tenants WHERE lower(slug) = ? OR lower(custom_domain) = ?').get(clean, clean);
+  const t = await db.prepare('SELECT * FROM tenants WHERE lower(slug) = ? OR lower(custom_domain) = ?').get(clean, clean);
   if (!t) return fail('NOT_FOUND', 'Restaurant not found.');
 
-  const hours = getTenantHours(t.id);
-  const zones = db.prepare('SELECT id, name, fee FROM delivery_zones WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
-  const categories = db.prepare('SELECT id, name FROM categories WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
-  const bank = db.prepare('SELECT * FROM tenant_bank WHERE tenant_id = ?').get(t.id);
-  const kyc = db.prepare('SELECT status, nin_masked, owner_name, cac_number, verified_at FROM tenant_kyc WHERE tenant_id = ?').get(t.id);
-  const orderCount = db.prepare('SELECT count(*) as count FROM orders WHERE tenant_id = ?').get(t.id)?.count || 0;
+  const hours = await getTenantHours(t.id);
+  const zones = await db.prepare('SELECT id, name, fee FROM delivery_zones WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
+  const categories = await db.prepare('SELECT id, name FROM categories WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
+  const bank = await db.prepare('SELECT * FROM tenant_bank WHERE tenant_id = ?').get(t.id);
+  const kyc = await db.prepare('SELECT status, nin_masked, owner_name, cac_number, verified_at FROM tenant_kyc WHERE tenant_id = ?').get(t.id);
+  const orderCount = (await db.prepare('SELECT count(*) as count FROM orders WHERE tenant_id = ?').get(t.id))?.count || 0;
   const isCapReached = (t.plan === 'free' || t.plan === 'pilot') && orderCount >= 25;
 
   return ok({
@@ -91,16 +91,16 @@ export function getTenantBySlug(slug) {
   });
 }
 
-export function listPublicTenants() {
-  const rows = db.prepare(`
-    SELECT id, slug, name, city, tagline, cuisines, brand_color as brandColor, logo, hero_image as heroImage,
-           delivery_fee as deliveryFee, delivery_mode as deliveryMode, eta_delivery as etaDelivery, eta_pickup as etaPickup
+export async function listPublicTenants() {
+  const rows = await db.prepare(`
+    SELECT id, slug, name, city, tagline, cuisines, brand_color AS "brandColor", logo, hero_image AS "heroImage",
+           delivery_fee AS "deliveryFee", delivery_mode AS "deliveryMode", eta_delivery AS "etaDelivery", eta_pickup AS "etaPickup"
     FROM tenants
     WHERE status = 'active'
     ORDER BY name ASC
   `).all();
 
-  const allZones = db.prepare('SELECT id, tenant_id, name, fee FROM delivery_zones ORDER BY sort ASC').all();
+  const allZones = await db.prepare('SELECT id, tenant_id, name, fee FROM delivery_zones ORDER BY sort ASC').all();
   const zonesByTenant = new Map();
   for (const z of allZones) {
     const list = zonesByTenant.get(z.tenant_id) || [];
@@ -118,22 +118,22 @@ export function listPublicTenants() {
   });
 }
 
-export function getTenantAdmin(actor, { tenantId }) {
+export async function getTenantAdmin(actor, { tenantId }) {
   const denied = authorize(actor, tenantId, ['owner', 'manager', 'kitchen', 'platform_admin']);
   if (denied) return denied;
 
-  const t = db.prepare('SELECT * FROM tenants WHERE id = ?').get(tenantId);
+  const t = await db.prepare('SELECT * FROM tenants WHERE id = ?').get(tenantId);
   if (!t) return fail('NOT_FOUND', 'Tenant not found.');
 
-  const hours = getTenantHours(t.id);
+  const hours = await getTenantHours(t.id);
 
-  const zones = db.prepare('SELECT id, name, fee FROM delivery_zones WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
-  const riders = db.prepare('SELECT id, name, phone, active FROM riders WHERE tenant_id = ?').all(t.id).map((r) => ({ ...r, active: !!r.active }));
-  const bank = db.prepare('SELECT bank_name as bankName, account_name as accountName, account_number as accountNumber FROM tenant_bank WHERE tenant_id = ?').get(t.id) || { bankName: '', accountName: '', accountNumber: '' };
-  const categories = db.prepare('SELECT id, name FROM categories WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
-  const blocked = db.prepare('SELECT phone FROM blocked_phones WHERE tenant_id = ?').all(t.id).map((b) => b.phone);
-  const kyc = db.prepare('SELECT status, nin_masked, owner_name, cac_number, verified_at, rejection_reason FROM tenant_kyc WHERE tenant_id = ?').get(t.id);
-  const orderCount = db.prepare('SELECT count(*) as count FROM orders WHERE tenant_id = ?').get(t.id)?.count || 0;
+  const zones = await db.prepare('SELECT id, name, fee FROM delivery_zones WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
+  const riders = (await db.prepare('SELECT id, name, phone, active FROM riders WHERE tenant_id = ?').all(t.id)).map((r) => ({ ...r, active: !!r.active }));
+  const bank = (await db.prepare('SELECT bank_name AS "bankName", account_name AS "accountName", account_number AS "accountNumber" FROM tenant_bank WHERE tenant_id = ?').get(t.id)) || { bankName: '', accountName: '', accountNumber: '' };
+  const categories = await db.prepare('SELECT id, name FROM categories WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
+  const blocked = (await db.prepare('SELECT phone FROM blocked_phones WHERE tenant_id = ?').all(t.id)).map((b) => b.phone);
+  const kyc = await db.prepare('SELECT status, nin_masked, owner_name, cac_number, verified_at, rejection_reason FROM tenant_kyc WHERE tenant_id = ?').get(t.id);
+  const orderCount = (await db.prepare('SELECT count(*) as count FROM orders WHERE tenant_id = ?').get(t.id))?.count || 0;
   const isCapReached = (t.plan === 'free' || t.plan === 'pilot') && orderCount >= 25;
 
   return ok({
@@ -243,13 +243,13 @@ const TENANT_FIELD_VALIDATORS = {
   },
 };
 
-export function updateTenant(actor, { tenantId, patch }) {
+export async function updateTenant(actor, { tenantId, patch }) {
   const denied = authorize(actor, tenantId, ['owner', 'manager', 'platform_admin']);
   if (denied) return denied;
   if (!patch || typeof patch !== 'object') return fail('VALIDATION', 'Invalid settings update.');
 
-  const result = withTransaction(() => {
-    const t = db.prepare('SELECT * FROM tenants WHERE id = ?').get(tenantId);
+  const result = await withTransaction(async () => {
+    const t = await db.prepare('SELECT * FROM tenants WHERE id = ?').get(tenantId);
     if (!t) return fail('NOT_FOUND', 'Restaurant not found.');
 
     for (const [k, rawVal] of Object.entries(patch)) {
@@ -301,13 +301,13 @@ export function updateTenant(actor, { tenantId, patch }) {
       } else if (typeof val === 'string') {
         val = val.trim();
         if (k === 'customDomain' && val) {
-          const domainTaken = db.prepare('SELECT id FROM tenants WHERE lower(custom_domain) = lower(?) AND id != ?').get(val, tenantId);
+          const domainTaken = await db.prepare('SELECT id FROM tenants WHERE lower(custom_domain) = lower(?) AND id != ?').get(val, tenantId);
           if (domainTaken) {
             return fail('CONFLICT', 'This custom domain is already linked to another restaurant.', 'customDomain');
           }
         }
       }
-      db.prepare(`UPDATE tenants SET ${col} = ? WHERE id = ?`).run(val, tenantId);
+      await db.prepare(`UPDATE tenants SET ${col} = ? WHERE id = ?`).run(val, tenantId);
     }
 
     if (patch.hours) {
@@ -317,12 +317,12 @@ export function updateTenant(actor, { tenantId, patch }) {
         ON CONFLICT(tenant_id, dow) DO UPDATE SET open = excluded.open, close = excluded.close, closed = excluded.closed
       `);
       for (const [dow, h] of Object.entries(patch.hours)) {
-        upsertHour.run(tenantId, dow, h.open, h.close, h.closed ? 1 : 0);
+        await upsertHour.run(tenantId, dow, h.open, h.close, h.closed ? 1 : 0);
       }
     }
 
     if (patch.bank) {
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO tenant_bank (tenant_id, bank_name, account_name, account_number)
         VALUES (?, ?, ?, ?)
         ON CONFLICT(tenant_id) DO UPDATE SET bank_name = excluded.bank_name, account_name = excluded.account_name, account_number = excluded.account_number
@@ -335,18 +335,19 @@ export function updateTenant(actor, { tenantId, patch }) {
     }
 
     if (patch.zones && Array.isArray(patch.zones)) {
-      db.prepare('DELETE FROM delivery_zones WHERE tenant_id = ?').run(tenantId);
+      await db.prepare('DELETE FROM delivery_zones WHERE tenant_id = ?').run(tenantId);
       const insertZone = db.prepare('INSERT INTO delivery_zones (id, tenant_id, name, fee, sort) VALUES (?, ?, ?, ?, ?)');
-      patch.zones.forEach((z, i) => {
-        insertZone.run(z.id || `z-${randomBytes(4).toString('hex')}`, tenantId, z.name.trim(), z.fee, i);
-      });
+      for (let i = 0; i < patch.zones.length; i++) {
+        const z = patch.zones[i];
+        await insertZone.run(z.id || `z-${randomBytes(4).toString('hex')}`, tenantId, z.name.trim(), z.fee, i);
+      }
     }
 
     if (patch.blockedPhones && Array.isArray(patch.blockedPhones)) {
-      db.prepare('DELETE FROM blocked_phones WHERE tenant_id = ?').run(tenantId);
-      const insertBlocked = db.prepare('INSERT OR IGNORE INTO blocked_phones (tenant_id, phone) VALUES (?, ?)');
+      await db.prepare('DELETE FROM blocked_phones WHERE tenant_id = ?').run(tenantId);
+      const insertBlocked = db.prepare('INSERT INTO blocked_phones (tenant_id, phone) VALUES (?, ?) ON CONFLICT (tenant_id, phone) DO NOTHING');
       for (const p of new Set(patch.blockedPhones.map((x) => x.trim()))) {
-        insertBlocked.run(tenantId, p);
+        await insertBlocked.run(tenantId, p);
       }
     }
 
@@ -364,7 +365,7 @@ export async function submitOwnerKyc(actor, { tenantId, nin, ownerName, fullName
   const denied = authorize(actor, tenantId, ['owner', 'platform_admin']);
   if (denied) return denied;
 
-  const t = db.prepare('SELECT * FROM tenants WHERE id = ?').get(tenantId);
+  const t = await db.prepare('SELECT * FROM tenants WHERE id = ?').get(tenantId);
   if (!t) return fail('NOT_FOUND', 'Tenant not found.');
 
   const resolvedName = String(ownerName || fullName || '').trim();
@@ -388,8 +389,8 @@ export async function submitOwnerKyc(actor, { tenantId, nin, ownerName, fullName
   }
 
   const now = Date.now();
-  withTransaction(() => {
-    db.prepare(`
+  await withTransaction(async () => {
+    await db.prepare(`
       INSERT INTO tenant_kyc (
         tenant_id, nin_hash, nin_masked, owner_name, cac_number, date_of_birth,
         status, provider, verified_at, verified_by, created_at, updated_at
@@ -420,7 +421,7 @@ export async function submitOwnerKyc(actor, { tenantId, nin, ownerName, fullName
       now
     );
 
-    db.prepare('UPDATE tenants SET kyc_status = ? WHERE id = ?').run(kycResult.status, tenantId);
+    await db.prepare('UPDATE tenants SET kyc_status = ? WHERE id = ?').run(kycResult.status, tenantId);
   });
 
   realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
@@ -434,18 +435,18 @@ export async function submitOwnerKyc(actor, { tenantId, nin, ownerName, fullName
   });
 }
 
-export function reviewTenantKyc(actor, { tenantId, status, rejectionReason }) {
+export async function reviewTenantKyc(actor, { tenantId, status, rejectionReason }) {
   if (!isPlatformActor(actor) || !canBillRole(actor.role)) {
     return fail('FORBIDDEN', 'Compliance / Platform billing staff only.');
   }
   if (!['verified', 'rejected'].includes(status)) return fail('VALIDATION', 'Invalid review status.');
 
-  const kyc = db.prepare('SELECT tenant_id FROM tenant_kyc WHERE tenant_id = ?').get(tenantId);
+  const kyc = await db.prepare('SELECT tenant_id FROM tenant_kyc WHERE tenant_id = ?').get(tenantId);
   if (!kyc) return fail('NOT_FOUND', 'No KYC submission found for this restaurant.');
 
   const now = Date.now();
-  withTransaction(() => {
-    db.prepare(`
+  await withTransaction(async () => {
+    await db.prepare(`
       UPDATE tenant_kyc
       SET status = ?, verified_at = ?, verified_by = ?, rejection_reason = ?, updated_at = ?
       WHERE tenant_id = ?
@@ -458,7 +459,7 @@ export function reviewTenantKyc(actor, { tenantId, status, rejectionReason }) {
       tenantId
     );
 
-    db.prepare('UPDATE tenants SET kyc_status = ? WHERE id = ?').run(status, tenantId);
+    await db.prepare('UPDATE tenants SET kyc_status = ? WHERE id = ?').run(status, tenantId);
   });
 
   realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });

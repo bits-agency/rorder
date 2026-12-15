@@ -3,9 +3,9 @@ import * as handlers from './handlers.js';
 import { db } from './db.js';
 import { seedDatabase } from './seed.js';
 
-function markPhoneVerified(tenantId, phone) {
+async function markPhoneVerified(tenantId, phone) {
   const digits = String(phone).replace(/\D/g, '').slice(-10);
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO phone_verifications (tenant_id, phone, code, sent_at, attempts, verified_until)
     VALUES (?, ?, '', ?, 0, ?)
     ON CONFLICT(tenant_id, phone) DO UPDATE SET verified_until = excluded.verified_until
@@ -13,10 +13,10 @@ function markPhoneVerified(tenantId, phone) {
 }
 
 describe('Group 4: Nigerian Kitchen Preparation Modes & Fast Packing', () => {
-  beforeAll(() => {
+  beforeAll(async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-26T12:00:00+01:00'));
-    seedDatabase(true);
+    await seedDatabase(true);
   });
 
   afterAll(() => {
@@ -31,10 +31,10 @@ describe('Group 4: Nigerian Kitchen Preparation Modes & Fast Packing', () => {
     tenantId: 't-afnah',
   };
 
-  it('saves menu item with prepType (ready_to_serve vs made_to_order)', () => {
+  it('saves menu item with prepType (ready_to_serve vs made_to_order)', async () => {
     // 1. Pre-cooked Jollof Rice
     const jollofId = 'm-jollof-test';
-    const jollofRes = handlers.saveMenuItem(actor, {
+    const jollofRes = await handlers.saveMenuItem(actor, {
       tenantId: 't-afnah',
       item: {
         id: jollofId,
@@ -52,7 +52,7 @@ describe('Group 4: Nigerian Kitchen Preparation Modes & Fast Packing', () => {
 
     // 2. Cooked Fresh Whole Grilled Catfish
     const catfishId = 'm-catfish-test';
-    const catfishRes = handlers.saveMenuItem(actor, {
+    const catfishRes = await handlers.saveMenuItem(actor, {
       tenantId: 't-afnah',
       item: {
         id: catfishId,
@@ -69,7 +69,7 @@ describe('Group 4: Nigerian Kitchen Preparation Modes & Fast Packing', () => {
     expect(catfishRes.ok).toBe(true);
 
     // Verify getMenu returns correct prepType
-    const menuRes = handlers.getMenu('t-afnah');
+    const menuRes = await handlers.getMenu('t-afnah');
     expect(menuRes.ok).toBe(true);
     const jollof = menuRes.items.find((m) => m.id === jollofId);
     expect(jollof).toBeDefined();
@@ -80,11 +80,11 @@ describe('Group 4: Nigerian Kitchen Preparation Modes & Fast Packing', () => {
     expect(catfish.prepType).toBe('made_to_order');
   });
 
-  it('allows 1-tap "Pack Now" transition directly from placed to ready for pre-cooked dishes', () => {
-    markPhoneVerified('t-afnah', '+234 803 123 4567');
-    const zone = handlers.getTenantBySlug('afnah-dutse').tenant.zones[0];
+  it('allows 1-tap "Pack Now" transition directly from placed to ready for pre-cooked dishes', async () => {
+    await markPhoneVerified('t-afnah', '+234 803 123 4567');
+    const zone = (await handlers.getTenantBySlug('afnah-dutse')).tenant.zones[0];
     // Place a new order
-    const orderRes = handlers.placeOrder({
+    const orderRes = await handlers.placeOrder({
       tenantId: 't-afnah',
       draft: {
         orderType: 'delivery',
@@ -102,20 +102,20 @@ describe('Group 4: Nigerian Kitchen Preparation Modes & Fast Packing', () => {
     expect(orderRes.order.status).toBe('placed');
 
     // 1-tap Fast Pack: staff transition directly from 'placed' to 'ready'
-    const transitionRes = handlers.transition(actor, { orderId, action: 'quick_pack' });
+    const transitionRes = await handlers.transition(actor, { orderId, action: 'quick_pack' });
     expect(transitionRes.ok).toBe(true);
 
-    const updated = db.prepare('SELECT status FROM orders WHERE id = ?').get(orderId);
+    const updated = await db.prepare('SELECT status FROM orders WHERE id = ?').get(orderId);
     expect(updated.status).toBe('ready');
 
-    const event = db.prepare('SELECT note FROM order_events WHERE order_id = ? AND status = ?').get(orderId, 'ready');
+    const event = await db.prepare('SELECT note FROM order_events WHERE order_id = ? AND status = ?').get(orderId, 'ready');
     expect(event.note).toContain('Packed directly');
   });
 
-  it('supports standard 2-step prep (placed -> preparing -> ready) for cooked-to-order grills', () => {
-    markPhoneVerified('t-afnah', '+234 802 987 6543');
-    const zone = handlers.getTenantBySlug('afnah-dutse').tenant.zones[0];
-    const orderRes = handlers.placeOrder({
+  it('supports standard 2-step prep (placed -> preparing -> ready) for cooked-to-order grills', async () => {
+    await markPhoneVerified('t-afnah', '+234 802 987 6543');
+    const zone = (await handlers.getTenantBySlug('afnah-dutse')).tenant.zones[0];
+    const orderRes = await handlers.placeOrder({
       tenantId: 't-afnah',
       draft: {
         orderType: 'delivery',
@@ -132,13 +132,13 @@ describe('Group 4: Nigerian Kitchen Preparation Modes & Fast Packing', () => {
     const orderId = orderRes.order.id;
 
     // Step 1: Cook accepts and starts grilling
-    const prepRes = handlers.transition(actor, { orderId, action: 'accept' });
+    const prepRes = await handlers.transition(actor, { orderId, action: 'accept' });
     expect(prepRes.ok).toBe(true);
-    expect(db.prepare('SELECT status FROM orders WHERE id = ?').get(orderId).status).toBe('preparing');
+    expect((await db.prepare('SELECT status FROM orders WHERE id = ?').get(orderId)).status).toBe('preparing');
 
     // Step 2: Fish is done, cook marks ready
-    const readyRes = handlers.transition(actor, { orderId, action: 'ready' });
+    const readyRes = await handlers.transition(actor, { orderId, action: 'ready' });
     expect(readyRes.ok).toBe(true);
-    expect(db.prepare('SELECT status FROM orders WHERE id = ?').get(orderId).status).toBe('ready');
+    expect((await db.prepare('SELECT status FROM orders WHERE id = ?').get(orderId)).status).toBe('ready');
   });
 });

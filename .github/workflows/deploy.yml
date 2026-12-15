@@ -66,6 +66,14 @@ jobs:
             exit 1
           fi
 
+          # Ensure PostgreSQL credentials exist in .env for Docker Compose (idempotent)
+          if ! grep -qE '^POSTGRES_PASSWORD=.+' .env; then
+            echo "Provisioning POSTGRES_PASSWORD in .env..."
+            PG_PASS="$(openssl rand -hex 24)"
+            sed -i '/^POSTGRES_PASSWORD=/d;/^POSTGRES_USER=/d;/^POSTGRES_DB=/d' .env
+            printf '\nPOSTGRES_DB=roder\nPOSTGRES_USER=roder\nPOSTGRES_PASSWORD=%s\n' "$PG_PASS" >> .env
+          fi
+
           PREV_SHA="$(git rev-parse HEAD)"
           echo "Current commit: $PREV_SHA"
           echo "Deploying target: $TARGET_SHA"
@@ -74,7 +82,8 @@ jobs:
           git checkout main
           git reset --hard "$TARGET_SHA"
 
-          echo "Building roder Docker image..."
+          echo "Starting PostgreSQL and building roder Docker image..."
+          docker compose up -d postgres
           docker compose build roder
 
           echo "Starting updated containers..."
@@ -82,7 +91,7 @@ jobs:
 
           echo "Waiting for http://127.0.0.1:3001/health..."
           HEALTHY=0
-          for i in $(seq 1 30); do
+          for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:3001/health >/dev/null 2>&1; then
               HEALTHY=1
               break
@@ -92,7 +101,7 @@ jobs:
 
           if [ "$HEALTHY" -ne 1 ]; then
             echo "ERROR: Healthcheck failed! Rolling back to $PREV_SHA..."
-            docker compose logs --tail=60 roder || true
+            docker compose logs --tail=60 roder postgres || true
             git reset --hard "$PREV_SHA"
             docker compose build roder
             docker compose up -d --remove-orphans

@@ -23,7 +23,7 @@ This automatically:
 - Installs Docker & Docker Compose
 - Creates a non-root `deploy` user and generates a dedicated GitHub Actions SSH key
 - Clones `bits-agency/rorder` into `/srv/roder`
-- Sets up a **daily 3:00 AM UTC SQLite backup** in `/srv/roder/backups` (keeps 14 days)
+- Sets up a **daily 3:00 AM UTC PostgreSQL backup** (`pg_dump`) in `/srv/roder/backups` (keeps 14 days)
 
 **Copy the `VPS_SSH_KEY` printed at the end of the script.**
 
@@ -43,6 +43,9 @@ Set these production values (save with `Ctrl+O`, `Enter`, `Ctrl+X`):
 ```env
 NODE_ENV=production
 PORT=3001
+POSTGRES_DB=roder
+POSTGRES_USER=roder
+POSTGRES_PASSWORD=<generate-a-strong-random-password>
 DATA_DIR=/data
 UPLOADS_DIR=/data/uploads
 TRUST_PROXY=true
@@ -52,13 +55,10 @@ VITE_PLATFORM_HOST=roder.com.ng,www.roder.com.ng
 VITE_DEMO_MODE=false
 SESSION_SECRET=<generate-a-long-random-string>
 KYC_SECRET_KEY=<generate-a-long-random-string>
-SUPER_ADMIN_EMAIL=ibamidele@gmail.com
-SUPER_ADMIN_PASSWORD=<your-strong-password>
+SUPERADMIN_EMAIL=ibamidele@gmail.com
+SUPERADMIN_PASSWORD=<your-strong-password>
 RESEND_API_KEY=<your-resend-key>
 EMAIL_FROM=Roder <onboarding@resend.dev>
-CLOUDINARY_CLOUD_NAME=<your-cloud-name>
-CLOUDINARY_API_KEY=<your-api-key>
-CLOUDINARY_API_SECRET=<your-api-secret>
 ```
 
 Lock down `.env` permissions:

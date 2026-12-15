@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, KeyRound } from 'lucide-react';
+import { ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { useMutation } from '../api/react';
 import { useDocumentMeta, useNoIndex } from '../utils/hooks';
 
@@ -80,7 +80,6 @@ export default function ResetPassword() {
         ) : (
           <form onSubmit={submit} style={{ display: 'grid', gap: 14 }}>
             <div>
-              <span className="avatar" style={{ marginBottom: 12 }}><KeyRound size={20} /></span>
               <h1 style={{ fontSize: '1.4rem' }}>Set New Password</h1>
               <p className="muted" style={{ marginTop: 4, fontSize: '0.85rem' }}>
                 Enter the security reset token and choose a strong password.

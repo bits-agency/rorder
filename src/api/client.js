@@ -112,9 +112,9 @@ async function call(name, args = {}) {
         }
         return data;
       }
-      return fail('SERVER_ERROR', 'Service temporarily unavailable. Please try again.');
+      return { ok: false, code: 'SERVER_ERROR', error: 'Service temporarily unavailable. Please try again.' };
     } catch {
-      return fail('NETWORK', 'Unable to reach restaurant servers. Please check your internet connection.');
+      return { ok: false, code: 'NETWORK', error: 'Unable to reach restaurant servers. Please check your internet connection.' };
     }
   }
 

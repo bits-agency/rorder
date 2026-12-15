@@ -6,6 +6,12 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
+ARG VITE_DEMO_MODE=false
+ARG VITE_PLATFORM_HOST=roder.com.ng,www.roder.com.ng
+ARG VITE_API_BASE_URL=
+ENV VITE_DEMO_MODE=${VITE_DEMO_MODE}
+ENV VITE_PLATFORM_HOST=${VITE_PLATFORM_HOST}
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 RUN npm run build && npm prune --omit=dev
 
 ENV NODE_ENV=production

@@ -77,7 +77,7 @@ function readBody(req, maxBytes = 1024 * 1024) {
   });
 }
 
-function isOriginAllowed(origin, reqHost) {
+async function isOriginAllowed(origin, reqHost) {
   if (!origin) return false;
   try {
     const parsed = new URL(origin);
@@ -105,7 +105,7 @@ function isOriginAllowed(origin, reqHost) {
       return true;
     }
 
-    const customMatch = db.prepare("SELECT id FROM tenants WHERE lower(custom_domain) = ? AND status = 'active' LIMIT 1").get(host);
+    const customMatch = await db.prepare("SELECT id FROM tenants WHERE lower(custom_domain) = ? AND status = 'active' LIMIT 1").get(host);
     return !!customMatch;
   } catch {
     return false;
@@ -126,11 +126,11 @@ function applySecurityHeaders(res) {
   }
 }
 
-export function bootDatabase() {
+export async function bootDatabase() {
   if (process.env.NODE_ENV !== 'production' || process.env.SEED_DEMO === 'true') {
-    seedDatabase();
+    await seedDatabase();
   }
-  ensureSuperAdmin();
+  await ensureSuperAdmin();
 }
 
 const PORT = Number(process.env.PORT || 3001);
@@ -184,7 +184,8 @@ export function createAppServer() {
 
     const origin = req.headers.origin;
     res.setHeader('Vary', 'Origin');
-    if (origin && isOriginAllowed(origin, req.headers.host)) {
+    const originAllowed = origin ? await isOriginAllowed(origin, req.headers.host) : false;
+    if (origin && originAllowed) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
     }
@@ -193,7 +194,7 @@ export function createAppServer() {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
 
     if (req.method === 'OPTIONS') {
-      res.writeHead(origin && !isOriginAllowed(origin, req.headers.host) ? 403 : 204);
+      res.writeHead(origin && !originAllowed ? 403 : 204);
       res.end();
       return;
     }
@@ -234,7 +235,7 @@ export function createAppServer() {
 
     // Dynamic XML Sitemap: GET /sitemap.xml or /api/sitemap
     if ((url.pathname === '/sitemap.xml' || url.pathname === '/api/sitemap') && (req.method === 'GET' || req.method === 'HEAD')) {
-      const xml = buildSitemapXml(db);
+      const xml = await buildSitemapXml(db);
       res.writeHead(200, {
         'Content-Type': 'application/xml; charset=utf-8',
         'Cache-Control': 'public, max-age=3600',
@@ -248,7 +249,7 @@ export function createAppServer() {
       ? authHeader.slice(7)
       : cookies.rorder_session;
 
-    const actor = handlers.getActorFromSession(sessionToken);
+    const actor = await handlers.getActorFromSession(sessionToken);
 
     // Realtime Events stream: /events
     if (url.pathname === '/events') {
@@ -321,7 +322,7 @@ export function createAppServer() {
         const signature = req.headers['x-paystack-signature'];
         const payload = JSON.parse(raw);
         const tenantCode = payload.data?.metadata?.tenantCode;
-        const tenant = tenantCode ? db.prepare('SELECT * FROM tenants WHERE code = ?').get(tenantCode) : null;
+        const tenant = tenantCode ? await db.prepare('SELECT * FROM tenants WHERE code = ?').get(tenantCode) : null;
         const secret = tenant?.paystack_secret_key || process.env.PAYSTACK_SECRET_KEY;
 
         if (!secret) {
@@ -338,11 +339,11 @@ export function createAppServer() {
           const orderToken = payload.data?.metadata?.orderToken;
           const ref = payload.data?.reference ? String(payload.data.reference).slice(0, 120) : null;
           if (orderToken) {
-            const updatedOrder = withTransaction(() => {
-              const o = db.prepare('SELECT * FROM orders WHERE token = ?').get(orderToken);
+            const updatedOrder = await withTransaction(async () => {
+              const o = await db.prepare('SELECT * FROM orders WHERE token = ?').get(orderToken);
               if (!o || o.payment_status === 'paid') return null;
               if (ref) {
-                const usedBy = db.prepare('SELECT id FROM orders WHERE payment_reference = ? AND id != ?').get(ref, o.id);
+                const usedBy = await db.prepare('SELECT id FROM orders WHERE payment_reference = ? AND id != ?').get(ref, o.id);
                 if (usedBy) return null;
               }
               const paidKobo = Number(payload.data.amount || 0);
@@ -353,15 +354,15 @@ export function createAppServer() {
               const now = Date.now();
               const promoted = o.status === 'awaiting_payment';
               const nextStatus = promoted ? 'placed' : o.status;
-              const info = db.prepare(
+              const info = await db.prepare(
                 "UPDATE orders SET payment_status = 'paid', status = ?, created_at = ?, payment_reference = COALESCE(?, payment_reference) WHERE id = ? AND payment_status != 'paid'"
               ).run(nextStatus, promoted ? now : o.created_at, ref, o.id);
               if (info.changes === 0) return null;
 
               if (promoted) {
-                db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'status', 'placed', 'Order placed', 'customer', ?)").run(o.id, now);
+                await db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'status', 'placed', 'Order placed', 'customer', ?)").run(o.id, now);
               }
-              db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'event', ?, 'Payment verified via Paystack', 'paystack', ?)").run(o.id, nextStatus, now);
+              await db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'event', ?, 'Payment verified via Paystack', 'paystack', ?)").run(o.id, nextStatus, now);
               return o;
             });
             if (updatedOrder) {
@@ -430,14 +431,14 @@ export function createAppServer() {
         else if (action === 'getRiderJob') result = handlers.getRiderJob(args.token);
         else if (action === 'riderAction') result = handlers.riderAction(args);
         else if (action === 'login') {
-          result = handlers.login({ ...args, clientIp });
+          result = await handlers.login({ ...args, clientIp });
           if (result.ok && result.session?.token) {
             const cookieFlags = `Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${isSecureReq ? '; Secure' : ''}`;
             res.setHeader('Set-Cookie', `rorder_session=${encodeURIComponent(result.session.token)}; ${cookieFlags}`);
           }
         }
         else if (action === 'logout') {
-          result = handlers.logout(actor, sessionToken);
+          result = await handlers.logout(actor, sessionToken);
           res.setHeader('Set-Cookie', 'rorder_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
         }
         else if (action === 'getSession') result = handlers.getSession(actor);
@@ -464,7 +465,7 @@ export function createAppServer() {
         else if (action === 'requestPasswordReset') result = handlers.requestPasswordReset(args);
         else if (action === 'resetPassword') result = handlers.resetPassword(args);
         else if (action === 'signupTenant') {
-          result = handlers.signupTenant(actor, args);
+          result = await handlers.signupTenant(actor, args);
           if (result.ok && result.session?.token) {
             const cookieFlags = `Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${isSecureReq ? '; Secure' : ''}`;
             res.setHeader('Set-Cookie', `rorder_session=${encodeURIComponent(result.session.token)}; ${cookieFlags}`);
@@ -492,7 +493,7 @@ export function createAppServer() {
           if (!args?.tenantId || !args?.phone) {
             result = { ok: false, code: 'VALIDATION', error: 'tenantId and phone are required.' };
           } else {
-            result = { ok: true, verified: handlers.isPhoneVerified(args.tenantId, args.phone) };
+            result = { ok: true, verified: await handlers.isPhoneVerified(args.tenantId, args.phone) };
           }
         }
         else if (action === 'requestOtp') result = handlers.requestOtp(args);
@@ -541,10 +542,10 @@ export function createAppServer() {
       return;
     }
 
-    // Health check: /health verifies SQLite readiness
+    // Health check: /health verifies PostgreSQL readiness
     if (url.pathname === '/health') {
       try {
-        db.prepare('SELECT 1 as ok').get();
+        await db.prepare('SELECT 1 as ok').get();
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ status: 'healthy', timestamp: Date.now() }));
       } catch {
@@ -577,9 +578,9 @@ export function createAppServer() {
       if (existsSync(indexPath)) {
         try {
           const isTenantHost = !!detectTenantHost(reqHostLower, process.env.VITE_PLATFORM_HOST);
-          const statusCode = resolveSpaStatus({ pathname: url.pathname, isTenantHost, db });
+          const statusCode = await resolveSpaStatus({ pathname: url.pathname, isTenantHost, db });
           const rawHtml = readFileSync(indexPath, 'utf8');
-          const seoHead = buildSeoHead({ pathname: url.pathname, db, statusCode });
+          const seoHead = await buildSeoHead({ pathname: url.pathname, db, statusCode });
           const rendered = injectSeoIntoHtml(rawHtml, seoHead);
           res.writeHead(statusCode, {
             'Content-Type': 'text/html; charset=utf-8',
@@ -600,14 +601,14 @@ export function createAppServer() {
 
 const isEntrypoint = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isEntrypoint) {
-  bootDatabase();
+  await bootDatabase();
   const server = createAppServer();
 
-  const sweepTimer = setInterval(() => {
+  const sweepTimer = setInterval(async () => {
     try {
-      handlers.expireStaleOrders();
-      handlers.cleanupExpiredRecords?.();
-      handlers.processSubscriptionExpiries?.();
+      await handlers.expireStaleOrders();
+      await handlers.cleanupExpiredRecords?.();
+      await handlers.processSubscriptionExpiries?.();
     } catch (err) {
       console.error('Error sweeping stale orders:', err);
     }
@@ -625,10 +626,9 @@ if (isEntrypoint) {
     clearInterval(sweepTimer);
     clearInterval(rlTimer);
     realtime.closeAll();
-    server.close(() => {
+    server.close(async () => {
       try {
-        db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
-        db.close();
+        await db.close();
       } catch {
         // already closed
       }

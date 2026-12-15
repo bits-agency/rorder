@@ -37,11 +37,11 @@ export function normalizePlanId(plan) {
   return null;
 }
 
-export function hitRateLimit(scope, key, max, windowMs) {
+export async function hitRateLimit(scope, key, max, windowMs) {
   const now = Date.now();
-  const row = db.prepare('SELECT count, reset_at FROM rate_limits WHERE scope = ? AND key = ?').get(scope, key);
+  const row = await db.prepare('SELECT count, reset_at FROM rate_limits WHERE scope = ? AND key = ?').get(scope, key);
   if (!row || row.reset_at <= now) {
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO rate_limits (scope, key, count, reset_at)
       VALUES (?, ?, 1, ?)
       ON CONFLICT(scope, key) DO UPDATE SET count = 1, reset_at = excluded.reset_at
@@ -51,12 +51,12 @@ export function hitRateLimit(scope, key, max, windowMs) {
   if (row.count >= max) {
     return { limited: true, remaining: 0 };
   }
-  db.prepare('UPDATE rate_limits SET count = count + 1 WHERE scope = ? AND key = ?').run(scope, key);
+  await db.prepare('UPDATE rate_limits SET count = count + 1 WHERE scope = ? AND key = ?').run(scope, key);
   return { limited: false, remaining: max - (row.count + 1) };
 }
 
-export function clearRateLimit(scope, key) {
-  db.prepare('DELETE FROM rate_limits WHERE scope = ? AND key = ?').run(scope, key);
+export async function clearRateLimit(scope, key) {
+  await db.prepare('DELETE FROM rate_limits WHERE scope = ? AND key = ?').run(scope, key);
 }
 
 export const ok = (extra = {}) => ({ ok: true, ...extra });
@@ -69,10 +69,10 @@ export function isPlatformActor(actor) {
   return !!actor && actor.tenantId == null && PLATFORM_ROLES.includes(actor.role);
 }
 
-export function getActorFromSession(token) {
+export async function getActorFromSession(token) {
   if (!token) return null;
-  const row = db.prepare(`
-    SELECT s.id, s.tenant_id as tenantId, s.name, s.email, s.role, s.active, t.slug as tenantSlug
+  const row = await db.prepare(`
+    SELECT s.id, s.tenant_id AS "tenantId", s.name, s.email, s.role, s.active, t.slug AS "tenantSlug"
     FROM sessions sess
     JOIN staff s ON sess.staff_id = s.id
     LEFT JOIN tenants t ON s.tenant_id = t.id

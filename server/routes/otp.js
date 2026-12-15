@@ -9,14 +9,14 @@ function phoneKey(phone) {
   return digits.length >= 10 ? digits.slice(-10) : String(phone || '').trim();
 }
 
-export function isPhoneVerified(tenantId, phone) {
+export async function isPhoneVerified(tenantId, phone) {
   const key = phoneKey(phone);
-  const row = db.prepare('SELECT verified_until FROM phone_verifications WHERE tenant_id = ? AND phone = ?').get(tenantId, key);
+  const row = await db.prepare('SELECT verified_until FROM phone_verifications WHERE tenant_id = ? AND phone = ?').get(tenantId, key);
   return !!(row && row.verified_until && row.verified_until > Date.now());
 }
 
-export function checkPhone({ tenantId, phone }) {
-  return ok({ verified: isPhoneVerified(tenantId, phone) });
+export async function checkPhone({ tenantId, phone }) {
+  return ok({ verified: await isPhoneVerified(tenantId, phone) });
 }
 
 const OTP_TTL_MS = 10 * 60 * 1000;
@@ -29,7 +29,7 @@ export async function requestOtp({ tenantId, phone }) {
   }
   const key = phoneKey(phone);
   const now = Date.now();
-  const existing = db.prepare('SELECT * FROM phone_verifications WHERE tenant_id = ? AND phone = ?').get(tenantId, key);
+  const existing = await db.prepare('SELECT * FROM phone_verifications WHERE tenant_id = ? AND phone = ?').get(tenantId, key);
 
   if (existing && existing.sent_at && now - existing.sent_at < OTP_RESEND_MS) {
     return fail('RATE_LIMITED', 'Please wait a moment before requesting another code.');
@@ -48,7 +48,7 @@ export async function requestOtp({ tenantId, phone }) {
   const code = String(randomInt(100000, 1000000));
   const codeHash = hashToken(code);
 
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO phone_verifications (tenant_id, phone, code, sent_at, attempts, daily_count, daily_reset_at)
     VALUES (?, ?, ?, ?, 0, ?, ?)
     ON CONFLICT(tenant_id, phone) DO UPDATE SET
@@ -59,7 +59,7 @@ export async function requestOtp({ tenantId, phone }) {
       daily_reset_at = excluded.daily_reset_at
   `).run(tenantId, key, codeHash, now, dailyCount, dailyResetAt);
 
-  const tenant = db.prepare('SELECT name FROM tenants WHERE id = ?').get(tenantId);
+  const tenant = await db.prepare('SELECT name FROM tenants WHERE id = ?').get(tenantId);
   const tenantName = tenant ? tenant.name : 'Restaurant';
   await sendSms({
     to: phone,
@@ -72,9 +72,9 @@ export async function requestOtp({ tenantId, phone }) {
   });
 }
 
-export function verifyOtp({ tenantId, phone, code }) {
+export async function verifyOtp({ tenantId, phone, code }) {
   const key = phoneKey(phone);
-  const row = db.prepare('SELECT * FROM phone_verifications WHERE tenant_id = ? AND phone = ?').get(tenantId, key);
+  const row = await db.prepare('SELECT * FROM phone_verifications WHERE tenant_id = ? AND phone = ?').get(tenantId, key);
   const now = Date.now();
 
   if (!row || !row.code || now - row.sent_at > OTP_TTL_MS) {
@@ -86,12 +86,12 @@ export function verifyOtp({ tenantId, phone, code }) {
 
   const submittedHash = hashToken(String(code ?? '').trim());
   if (row.code !== submittedHash) {
-    db.prepare('UPDATE phone_verifications SET attempts = attempts + 1 WHERE tenant_id = ? AND phone = ?').run(tenantId, key);
+    await db.prepare('UPDATE phone_verifications SET attempts = attempts + 1 WHERE tenant_id = ? AND phone = ?').run(tenantId, key);
     return fail('INVALID_CODE', 'That code is not correct.', 'code');
   }
 
   const verifiedUntil = now + 30 * 86400000;
-  db.prepare("UPDATE phone_verifications SET verified_until = ?, code = '', attempts = 0 WHERE tenant_id = ? AND phone = ?")
+  await db.prepare("UPDATE phone_verifications SET verified_until = ?, code = '', attempts = 0 WHERE tenant_id = ? AND phone = ?")
     .run(verifiedUntil, tenantId, key);
   return ok({ verified: true });
 }

@@ -4,8 +4,8 @@ import * as handlers from './handlers.js';
 import { db } from './db.js';
 
 describe('Group 2: BAMIETECH Platform Administration & RBAC', () => {
-  beforeEach(() => {
-    seedDatabase(true);
+  beforeEach(async () => {
+    await seedDatabase(true);
   });
 
   const superAdminActor = { id: 'u-plat', role: 'super_admin', name: 'BAMIETECH MD' };
@@ -13,8 +13,8 @@ describe('Group 2: BAMIETECH Platform Administration & RBAC', () => {
   const supportActor = { id: 'u-plat-sup', role: 'support_agent', name: 'Customer Care' };
   const restaurantActor = { id: 'u-afn', role: 'owner', tenantId: 't-afnah', name: 'Restaurant Owner' };
 
-  it('superadmin and onboarding staff can list tenant stats and view platform metrics', () => {
-    const res = handlers.listTenantStats(superAdminActor);
+  it('superadmin and onboarding staff can list tenant stats and view platform metrics', async () => {
+    const res = await handlers.listTenantStats(superAdminActor);
     expect(res.ok).toBe(true);
     expect(res.rows.length).toBeGreaterThanOrEqual(1);
 
@@ -23,23 +23,23 @@ describe('Group 2: BAMIETECH Platform Administration & RBAC', () => {
     expect(afnah.tenant.name).toBe('AFNAH Restaurant');
 
     // Support agent can also view stats
-    const supRes = handlers.listTenantStats(supportActor);
+    const supRes = await handlers.listTenantStats(supportActor);
     expect(supRes.ok).toBe(true);
 
     // Restaurant staff is denied
-    const denied = handlers.listTenantStats(restaurantActor);
+    const denied = await handlers.listTenantStats(restaurantActor);
     expect(denied.ok).toBe(false);
     expect(denied.code).toBe('FORBIDDEN');
   });
 
-  it('superadmin can create, list, and delete internal BAMIETECH staff accounts', () => {
+  it('superadmin can create, list, and delete internal BAMIETECH staff accounts', async () => {
     // List existing platform staff
-    const listRes = handlers.listPlatformStaff(superAdminActor);
+    const listRes = await handlers.listPlatformStaff(superAdminActor);
     expect(listRes.ok).toBe(true);
     expect(listRes.staff.length).toBeGreaterThanOrEqual(1);
 
     // Create a new support agent
-    const newStaff = handlers.createPlatformStaff(superAdminActor, {
+    const newStaff = await handlers.createPlatformStaff(superAdminActor, {
       name: 'Chioma Adebayo',
       email: 'chioma@bamietech.ng',
       password: 'password123',
@@ -50,7 +50,7 @@ describe('Group 2: BAMIETECH Platform Administration & RBAC', () => {
     expect(newStaff.staff.role).toBe('support_agent');
 
     // Onboarding rep cannot create staff
-    const opsDenied = handlers.createPlatformStaff(onboardingActor, {
+    const opsDenied = await handlers.createPlatformStaff(onboardingActor, {
       name: 'Hassan Bello',
       email: 'hassan@bamietech.ng',
       password: 'password123',
@@ -60,17 +60,17 @@ describe('Group 2: BAMIETECH Platform Administration & RBAC', () => {
     expect(opsDenied.code).toBe('FORBIDDEN');
 
     // Delete created staff
-    const delRes = handlers.deletePlatformStaff(superAdminActor, { staffId: newStaff.staff.id });
+    const delRes = await handlers.deletePlatformStaff(superAdminActor, { staffId: newStaff.staff.id });
     expect(delRes.ok).toBe(true);
 
     // Superadmin cannot delete themselves
-    const selfDel = handlers.deletePlatformStaff(superAdminActor, { staffId: superAdminActor.id });
+    const selfDel = await handlers.deletePlatformStaff(superAdminActor, { staffId: superAdminActor.id });
     expect(selfDel.ok).toBe(false);
     expect(selfDel.code).toBe('FORBIDDEN');
   });
 
-  it('onboarding staff can perform assisted registration for a restaurant with payment record', () => {
-    const regRes = handlers.createTenant(onboardingActor, {
+  it('onboarding staff can perform assisted registration for a restaurant with payment record', async () => {
+    const regRes = await handlers.createTenant(onboardingActor, {
       name: 'Kano Grill Spot',
       city: 'Kano',
       phone: '+234 803 999 8888',
@@ -90,7 +90,7 @@ describe('Group 2: BAMIETECH Platform Administration & RBAC', () => {
     expect(regRes.tenant.plan).toBe('growth');
 
     // Verify invoice was logged in tenant_invoices
-    const invoices = handlers.listTenantInvoices(superAdminActor, { tenantId: regRes.tenant.id });
+    const invoices = await handlers.listTenantInvoices(superAdminActor, { tenantId: regRes.tenant.id });
     expect(invoices.ok).toBe(true);
     expect(invoices.invoices.length).toBe(1);
     expect(invoices.invoices[0].amount).toBe(76500);
@@ -98,14 +98,14 @@ describe('Group 2: BAMIETECH Platform Administration & RBAC', () => {
     expect(invoices.invoices[0].reference).toBe('TX-KANO-76500');
 
     // Verify renewal date was set (+180 days)
-    const tenantInDb = db.prepare('SELECT plan, subscription_status, subscription_renews_at FROM tenants WHERE id = ?').get(regRes.tenant.id);
+    const tenantInDb = await db.prepare('SELECT plan, subscription_status, subscription_renews_at FROM tenants WHERE id = ?').get(regRes.tenant.id);
     expect(tenantInDb.plan).toBe('growth');
     expect(tenantInDb.subscription_status).toBe('active');
     expect(new Date(tenantInDb.subscription_renews_at).getTime()).toBeGreaterThan(Date.now() + 150 * 86400000);
   });
 
-  it('operations and superadmin can record manual subscription bank transfers', () => {
-    const recordRes = handlers.recordManualSubscription(onboardingActor, {
+  it('operations and superadmin can record manual subscription bank transfers', async () => {
+    const recordRes = await handlers.recordManualSubscription(onboardingActor, {
       tenantId: 't-afnah',
       plan: 'enterprise',
       cycle: 'yearly',
@@ -117,12 +117,12 @@ describe('Group 2: BAMIETECH Platform Administration & RBAC', () => {
 
     expect(recordRes.ok).toBe(true);
 
-    const afnah = db.prepare('SELECT plan, subscription_renews_at FROM tenants WHERE id = ?').get('t-afnah');
+    const afnah = await db.prepare('SELECT plan, subscription_renews_at FROM tenants WHERE id = ?').get('t-afnah');
     expect(afnah.plan).toBe('enterprise');
     expect(new Date(afnah.subscription_renews_at).getTime()).toBeGreaterThan(Date.now() + 300 * 86400000);
 
     // Support agent is forbidden from recording subscriptions
-    const supDenied = handlers.recordManualSubscription(supportActor, {
+    const supDenied = await handlers.recordManualSubscription(supportActor, {
       tenantId: 't-afnah',
       plan: 'growth',
       cycle: 'monthly',
@@ -133,26 +133,26 @@ describe('Group 2: BAMIETECH Platform Administration & RBAC', () => {
     expect(supDenied.code).toBe('FORBIDDEN');
   });
 
-  it('all platform staff can look up orders globally across Nigeria', () => {
+  it('all platform staff can look up orders globally across Nigeria', async () => {
     // Search by token
-    const tokenRes = handlers.lookupGlobalOrder(supportActor, { query: 'demo-afn-1041' });
+    const tokenRes = await handlers.lookupGlobalOrder(supportActor, { query: 'demo-afn-1041' });
     expect(tokenRes.ok).toBe(true);
     expect(tokenRes.orders.length).toBe(1);
     expect(tokenRes.orders[0].id).toBe('AFN-1041');
     expect(tokenRes.orders[0].tenant.name).toBe('AFNAH Restaurant');
 
     // Search by customer phone
-    const phoneRes = handlers.lookupGlobalOrder(onboardingActor, { query: '0814 550 2211' });
+    const phoneRes = await handlers.lookupGlobalOrder(onboardingActor, { query: '0814 550 2211' });
     expect(phoneRes.ok).toBe(true);
     expect(phoneRes.orders.length).toBeGreaterThanOrEqual(1);
 
     // Search by customer name
-    const nameRes = handlers.lookupGlobalOrder(superAdminActor, { query: 'Aminu Garba' });
+    const nameRes = await handlers.lookupGlobalOrder(superAdminActor, { query: 'Aminu Garba' });
     expect(nameRes.ok).toBe(true);
     expect(nameRes.orders.length).toBe(1);
 
     // Restaurant staff cannot use global order lookup
-    const denied = handlers.lookupGlobalOrder(restaurantActor, { query: 'demo-afn-1041' });
+    const denied = await handlers.lookupGlobalOrder(restaurantActor, { query: 'demo-afn-1041' });
     expect(denied.ok).toBe(false);
     expect(denied.code).toBe('FORBIDDEN');
   });

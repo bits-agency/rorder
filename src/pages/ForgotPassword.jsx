@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, KeyRound } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useMutation } from '../api/react';
 import { useDocumentMeta, useNoIndex } from '../utils/hooks';
 
@@ -36,9 +36,8 @@ export default function ForgotPassword() {
           <ArrowLeft size={14} /> Back to sign in
         </Link>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-            <img src="/rorder-logo.png" alt="roder" style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover' }} />
-            <span className="avatar"><KeyRound size={18} /></span>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
+            <img src="/rorder-logo.png" alt="roder" style={{ height: 48, width: 'auto', borderRadius: 10, objectFit: 'contain' }} />
           </div>
           <h1>Reset your password</h1>
           <p className="muted" style={{ marginTop: 6 }}>

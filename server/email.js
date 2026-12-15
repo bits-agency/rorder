@@ -41,12 +41,12 @@ function escapeHtml(value) {
 }
 
 /**
- * Log email dispatch in SQLite database
+ * Log email dispatch in PostgreSQL database
  */
-function logEmail({ recipient, subject, template, status, error = null }) {
+async function logEmail({ recipient, subject, template, status, error = null }) {
   try {
     const id = `em-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO email_logs (id, recipient, subject, template, status, error, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(id, recipient, subject, template, status, error, Date.now());
@@ -87,7 +87,7 @@ export async function sendEmail({ to, subject, html, text, template = 'general' 
         throw new Error(data.message || `Resend error: ${res.statusText || res.status}`);
       }
 
-      const logId = logEmail({
+      const logId = await logEmail({
         recipient: to,
         subject,
         template,
@@ -96,7 +96,7 @@ export async function sendEmail({ to, subject, html, text, template = 'general' 
       return { ok: true, status: 'sent', messageId: data.id, logId };
     } catch (err) {
       const errMsg = err.message || String(err);
-      const logId = logEmail({
+      const logId = await logEmail({
         recipient: to,
         subject,
         template,
@@ -110,7 +110,7 @@ export async function sendEmail({ to, subject, html, text, template = 'general' 
 
   // 2. If no Resend API key and no SMTP configured, log in dev mode and record in database
   if (!transporter) {
-    const logId = logEmail({
+    const logId = await logEmail({
       recipient: to,
       subject,
       template,
@@ -129,7 +129,7 @@ export async function sendEmail({ to, subject, html, text, template = 'general' 
       text: text || subject,
       html,
     });
-    const logId = logEmail({
+    const logId = await logEmail({
       recipient: to,
       subject,
       template,
@@ -138,7 +138,7 @@ export async function sendEmail({ to, subject, html, text, template = 'general' 
     return { ok: true, status: 'sent', messageId: info.messageId, logId };
   } catch (err) {
     const errMsg = err.message || String(err);
-    const logId = logEmail({
+    const logId = await logEmail({
       recipient: to,
       subject,
       template,
@@ -332,10 +332,10 @@ export async function sendSubscriptionExpiryEmail({ to, ownerName, restaurantNam
 /**
  * Retrieve recent email logs for superadmin inspection
  */
-export function listEmailLogs(limit = 50) {
+export async function listEmailLogs(limit = 50) {
   try {
-    return db.prepare(`
-      SELECT id, recipient, subject, template, status, error, created_at as createdAt
+    return await db.prepare(`
+      SELECT id, recipient, subject, template, status, error, created_at AS "createdAt"
       FROM email_logs
       ORDER BY created_at DESC
       LIMIT ?

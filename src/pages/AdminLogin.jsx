@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, ShieldAlert } from 'lucide-react';
 import { useMutation, useSession } from '../api/react';
 import { useDocumentMeta, useNoIndex } from '../utils/hooks';
 import { isPlatformStaff } from '../data/platformRoles';
@@ -58,18 +58,12 @@ export default function AdminLogin() {
         </Link>
 
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
             <img
               src="/rorder-logo.png"
               alt="roder"
-              style={{ width: 48, height: 48, borderRadius: 12, objectFit: 'cover' }}
+              style={{ height: 48, width: 'auto', borderRadius: 10, objectFit: 'contain' }}
             />
-            <span
-              className="avatar"
-              style={{ background: '#3b82f6', color: '#fff', width: 44, height: 44 }}
-            >
-              <ShieldCheck size={22} />
-            </span>
           </div>
 
           <span

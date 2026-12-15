@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { db } from './db.js';
+import { seedDatabase } from './seed.js';
 import {
   sendWelcomeEmail,
   sendPasswordResetEmail,
@@ -8,6 +9,9 @@ import {
 import * as handlers from './handlers.js';
 
 describe('Group 3: Transactional Email Infrastructure & Diagnostics', () => {
+  beforeAll(async () => {
+    await seedDatabase(true);
+  });
   it('sendWelcomeEmail generates well-formed email and logs outbox record', async () => {
     const res = await sendWelcomeEmail({
       to: 'owner@testrestaurant.ng',
@@ -21,7 +25,7 @@ describe('Group 3: Transactional Email Infrastructure & Diagnostics', () => {
     expect(res.status).toBeDefined();
 
     // Verify written to database email_logs table
-    const logs = listEmailLogsService(10);
+    const logs = await listEmailLogsService(10);
     const welcomeLog = logs.find((l) => l.recipient === 'owner@testrestaurant.ng');
     expect(welcomeLog).toBeDefined();
     expect(welcomeLog.template).toBe('welcome');
@@ -39,7 +43,7 @@ describe('Group 3: Transactional Email Infrastructure & Diagnostics', () => {
     });
 
     expect(res.ok).toBe(true);
-    const logs = listEmailLogsService(10);
+    const logs = await listEmailLogsService(10);
     const resetLog = logs.find((l) => l.recipient === 'staff@testrestaurant.ng');
     expect(resetLog).toBeDefined();
     expect(resetLog.template).toBe('password_reset');
@@ -65,7 +69,7 @@ describe('Group 3: Transactional Email Infrastructure & Diagnostics', () => {
     expect(successRes.ok).toBe(true);
     expect(successRes.status).toBeDefined();
 
-    const logsRes = handlers.listEmailLogs(superActor, { limit: 10 });
+    const logsRes = await handlers.listEmailLogs(superActor, { limit: 10 });
     expect(logsRes.ok).toBe(true);
     const testLog = logsRes.logs.find((l) => l.recipient === 'admin@bamietech.ng');
     expect(testLog).toBeDefined();
@@ -74,14 +78,14 @@ describe('Group 3: Transactional Email Infrastructure & Diagnostics', () => {
 
   it('requestPasswordReset issues hashed token, never leaks demoToken, and handles unknown emails safely', async () => {
     // Known email (seeded owner@afnah.ng)
-    db.prepare('DELETE FROM rate_limits').run();
-    const staff = db.prepare("SELECT id FROM staff WHERE lower(email) = 'owner@afnah.ng'").get();
+    await db.prepare('DELETE FROM rate_limits').run();
+    const staff = await db.prepare("SELECT id FROM staff WHERE lower(email) = 'owner@afnah.ng'").get();
     const knownRes = await handlers.requestPasswordReset({ email: 'owner@afnah.ng' });
     expect(knownRes.ok).toBe(true);
     expect(knownRes.sent).toBe(true);
     expect(knownRes.demoToken).toBeUndefined();
 
-    const row = db.prepare('SELECT token FROM password_resets WHERE staff_id = ?').get(staff.id);
+    const row = await db.prepare('SELECT token FROM password_resets WHERE staff_id = ?').get(staff.id);
     expect(row).toBeDefined();
     expect(row.token).toHaveLength(64); // SHA-256 hex digest
 

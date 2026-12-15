@@ -56,15 +56,15 @@ chmod 600 "$DEPLOY_HOME/.ssh/authorized_keys"
 chown -R "$DEPLOY_USER:$DEPLOY_USER" "$DEPLOY_HOME/.ssh"
 
 echo "==> [5/6] Cloning Roder into $APP_DIR..."
-mkdir -p "$APP_DIR/data/uploads" "$APP_DIR/backups"
 if [ ! -d "$APP_DIR/.git" ]; then
   git clone --branch main "$REPO_URL" "$APP_DIR"
 fi
+mkdir -p "$APP_DIR/data/uploads" "$APP_DIR/backups"
 chown -R "$DEPLOY_USER:$DEPLOY_USER" "$APP_DIR"
 
-echo "==> [6/6] Installing daily 03:00 UTC SQLite backup cron (keeps 14 days)..."
+echo "==> [6/6] Installing daily 03:00 UTC PostgreSQL backup cron (keeps 14 days)..."
 cat >/etc/cron.d/roder-backup <<'CRON'
-0 3 * * * root [ -f /srv/roder/data/rorder.db ] && sqlite3 /srv/roder/data/rorder.db ".backup '/srv/roder/backups/rorder-$(date +\%Y\%m\%d).db'" && find /srv/roder/backups -name "rorder-*.db" -mtime +14 -delete
+0 3 * * * root docker exec roder-postgres pg_dump -U "${POSTGRES_USER:-roder}" "${POSTGRES_DB:-roder}" | gzip > "/srv/roder/backups/roder-$(date +\%Y\%m\%d).sql.gz" && find /srv/roder/backups -name "roder-*.sql.gz" -mtime +14 -delete
 CRON
 chmod 644 /etc/cron.d/roder-backup
 

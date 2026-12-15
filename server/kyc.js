@@ -56,7 +56,7 @@ export async function verifyOwnerNin({ nin, ownerName, dateOfBirth, cacNumber, t
   const ninMasked = maskNin(cleanNin);
 
   // Check duplicate NIN across other tenants to prevent repeat fraud
-  const duplicate = db.prepare(`
+  const duplicate = await db.prepare(`
     SELECT t.id, t.name, t.slug, tk.status as kyc_status
     FROM tenant_kyc tk
     JOIN tenants t ON tk.tenant_id = t.id

@@ -3,12 +3,12 @@ import * as handlers from './handlers.js';
 import { seedDatabase } from './seed.js';
 
 describe('Group 1: Public SaaS, Pricing & Real Tenant Provisioning Integration Test', () => {
-  beforeAll(() => {
-    seedDatabase(true);
+  beforeAll(async () => {
+    await seedDatabase(true);
   });
 
-  it('provisions a real restaurant on the Free Pilot tier with 25 order cap', () => {
-    const signupRes = handlers.signupTenant(null, {
+  it('provisions a real restaurant on the Free Pilot tier with 25 order cap', async () => {
+    const signupRes = await handlers.signupTenant(null, {
       ownerName: 'Ibrahim Bamidele',
       email: 'ibrahim@bamietech.ng',
       password: 'password123',
@@ -25,15 +25,15 @@ describe('Group 1: Public SaaS, Pricing & Real Tenant Provisioning Integration T
     expect(signupRes.tenant.slug).toContain('bamidele-bistro');
 
     // Retrieve the newly created tenant from the database
-    const tenantRes = handlers.getTenantBySlug(signupRes.tenant.slug);
+    const tenantRes = await handlers.getTenantBySlug(signupRes.tenant.slug);
     expect(tenantRes.ok).toBe(true);
     expect(tenantRes.tenant.plan).toBe('free');
     expect(tenantRes.tenant.name).toBe('Bamidele Bistro');
     expect(tenantRes.tenant.city).toBe('Ikeja, Lagos');
   });
 
-  it('prevents duplicate email registration', () => {
-    const dupRes = handlers.signupTenant(null, {
+  it('prevents duplicate email registration', async () => {
+    const dupRes = await handlers.signupTenant(null, {
       ownerName: 'Another Person',
       email: 'ibrahim@bamietech.ng',
       password: 'password999',
@@ -47,8 +47,8 @@ describe('Group 1: Public SaaS, Pricing & Real Tenant Provisioning Integration T
     expect(dupRes.code).toBe('CONFLICT');
   });
 
-  it('provisions on Free Pilot even if paid tier requested without payment, recording intendedPlan', () => {
-    const growthRes = handlers.signupTenant(null, {
+  it('provisions on Free Pilot even if paid tier requested without payment, recording intendedPlan', async () => {
+    const growthRes = await handlers.signupTenant(null, {
       ownerName: 'Ngozi Okonjo',
       email: 'ngozi@lagoskitchen.ng',
       password: 'password123',
@@ -61,7 +61,7 @@ describe('Group 1: Public SaaS, Pricing & Real Tenant Provisioning Integration T
 
     expect(growthRes.ok).toBe(true);
     expect(growthRes.tenant.intendedPlan).toBe('growth');
-    const tenantRes = handlers.getTenantBySlug(growthRes.tenant.slug);
+    const tenantRes = await handlers.getTenantBySlug(growthRes.tenant.slug);
     expect(tenantRes.ok).toBe(true);
     expect(tenantRes.tenant.plan).toBe('free');
   });

@@ -191,7 +191,7 @@ const STATIC_PLATFORM_ROUTES = new Set([
   '/staff/login', '/staff/forgot-password', '/staff/reset-password',
 ]);
 
-export function resolveSpaStatus({ pathname, isTenantHost = false, db }) {
+export async function resolveSpaStatus({ pathname, isTenantHost = false, db }) {
   const cleanPath = (pathname || '/').replace(/\/+$/, '') || '/';
   if (isTenantHost) {
     if (cleanPath === '/' || cleanPath === '/track' || cleanPath === '/staff' || /^\/order\/[^/]+$/.test(cleanPath)) {
@@ -213,7 +213,7 @@ export function resolveSpaStatus({ pathname, isTenantHost = false, db }) {
     if (!isValidTenantSlug(slug)) return 404;
     if (!db) return 200;
     try {
-      const exists = db.prepare('SELECT 1 FROM tenants WHERE lower(slug) = ? LIMIT 1').get(slug);
+      const exists = await db.prepare('SELECT 1 FROM tenants WHERE lower(slug) = ? LIMIT 1').get(slug);
       return exists ? 200 : 404;
     } catch {
       return 200;
@@ -222,7 +222,7 @@ export function resolveSpaStatus({ pathname, isTenantHost = false, db }) {
   return 404;
 }
 
-export function buildSeoHead({ pathname, db, statusCode = 200 }) {
+export async function buildSeoHead({ pathname, db, statusCode = 200 }) {
   const baseUrl = getBaseUrl();
   const cleanPath = (pathname || '/').replace(/\/+$/, '') || '/';
 
@@ -387,7 +387,7 @@ export function buildSeoHead({ pathname, db, statusCode = 200 }) {
   if (tenantMatch && isValidTenantSlug(tenantMatch[1]) && db) {
     try {
       const slug = tenantMatch[1].toLowerCase();
-      const t = db.prepare("SELECT slug, name, city, tagline, address, phone, hero_image, cuisines FROM tenants WHERE lower(slug) = ? AND status = 'active' LIMIT 1").get(slug);
+      const t = await db.prepare("SELECT slug, name, city, tagline, address, phone, hero_image, cuisines FROM tenants WHERE lower(slug) = ? AND status = 'active' LIMIT 1").get(slug);
       if (t) {
         const canonical = `${baseUrl}/${encodeURIComponent(t.slug)}`;
         const title = `Order Online from ${t.name} (${t.city}) — Direct Menu | Roder`;
@@ -444,7 +444,7 @@ export function injectSeoIntoHtml(html, seoHeadHtml) {
   return html.replace(/<!--SEO_HEAD-->[\s\S]*?<!--\/SEO_HEAD-->/, `<!--SEO_HEAD-->\n    ${seoHeadHtml}\n    <!--/SEO_HEAD-->`);
 }
 
-export function buildSitemapXml(db) {
+export async function buildSitemapXml(db) {
   const baseUrl = getBaseUrl();
   const today = new Date().toISOString().slice(0, 10);
   const urls = [
@@ -465,7 +465,7 @@ export function buildSitemapXml(db) {
 
   if (db) {
     try {
-      const tenants = db.prepare("SELECT slug, created_at FROM tenants WHERE status = 'active' ORDER BY created_at DESC").all();
+      const tenants = await db.prepare("SELECT slug, created_at FROM tenants WHERE status = 'active' ORDER BY created_at DESC").all();
       for (const t of tenants) {
         const lm = t.created_at ? new Date(t.created_at).toISOString().slice(0, 10) : today;
         urls.push({

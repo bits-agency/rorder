@@ -6,14 +6,14 @@ import { PHONE_PATTERN } from '../../src/utils/pricing.js';
 import { resolveUniqueSlug } from '../../src/utils/slugs.js';
 import { authorize, fail, getPlanPrice, hashPassword, hashToken, isPlatformActor, normalizePlanId, ok, PLANS } from './utils.js';
 
-export function getBillingInfo(actor, { tenantId }) {
+export async function getBillingInfo(actor, { tenantId }) {
   const denied = authorize(actor, tenantId, ['owner', 'platform_admin']);
   if (denied) return denied;
 
-  const t = db.prepare('SELECT plan, subscription_status, subscription_renews_at, trial_ends_at FROM tenants WHERE id = ?').get(tenantId);
+  const t = await db.prepare('SELECT plan, subscription_status, subscription_renews_at, trial_ends_at FROM tenants WHERE id = ?').get(tenantId);
   if (!t) return fail('NOT_FOUND', 'Restaurant not found.');
 
-  const invoices = db.prepare('SELECT id, plan, cycle, amount, reference, status, created_at as createdAt FROM tenant_invoices WHERE tenant_id = ? ORDER BY created_at DESC').all(tenantId);
+  const invoices = await db.prepare('SELECT id, plan, cycle, amount, reference, status, created_at AS "createdAt" FROM tenant_invoices WHERE tenant_id = ? ORDER BY created_at DESC').all(tenantId);
 
   return ok({
     plan: normalizePlanId(t.plan) || 'free',
@@ -38,7 +38,7 @@ export async function subscribePlan(actor, { tenantId, plan, cycle = 'monthly', 
     if (!ref) {
       return fail('PAYMENT_REQUIRED', 'A verified Paystack transaction reference is required to activate a paid plan.');
     }
-    const usedRef = db.prepare('SELECT id FROM tenant_invoices WHERE reference = ?').get(ref);
+    const usedRef = await db.prepare('SELECT id FROM tenant_invoices WHERE reference = ?').get(ref);
     if (usedRef) {
       return fail('CONFLICT', 'This payment reference has already been applied.');
     }
@@ -61,8 +61,8 @@ export async function subscribePlan(actor, { tenantId, plan, cycle = 'monthly', 
   const durationDays = cycle === 'yearly' ? 365 : cycle === 'half_yearly' ? 180 : 30;
   const renewsAt = new Date(now + durationDays * 86400000).toISOString();
 
-  withTransaction(() => {
-    db.prepare(`
+  await withTransaction(async () => {
+    await db.prepare(`
       UPDATE tenants
       SET plan = ?, subscription_status = 'active', subscription_renews_at = ?
       WHERE id = ?
@@ -70,7 +70,7 @@ export async function subscribePlan(actor, { tenantId, plan, cycle = 'monthly', 
 
     if (expectedAmount > 0) {
       const invId = 'inv-' + randomBytes(4).toString('hex');
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO tenant_invoices (id, tenant_id, plan, cycle, amount, reference, payment_method, status, created_at)
         VALUES (?, ?, ?, ?, ?, ?, 'paystack', 'paid', ?)
       `).run(invId, tenantId, cleanPlan, cycle, expectedAmount, String(reference).trim(), now);
@@ -82,7 +82,7 @@ export async function subscribePlan(actor, { tenantId, plan, cycle = 'monthly', 
 
 // ── Self-Serve Signup ─────────────────────────────────────────────────────────
 
-export function signupTenant(actor, { ownerName, email, password, restaurantName, city, phone, plan }) {
+export async function signupTenant(actor, { ownerName, email, password, restaurantName, city, phone, plan }) {
   if (!ownerName || ownerName.trim().length < 2) return fail('VALIDATION', 'Enter your name.', 'ownerName');
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) return fail('VALIDATION', 'Enter a valid email address.', 'email');
@@ -100,23 +100,24 @@ export function signupTenant(actor, { ownerName, email, password, restaurantName
   const now = Date.now();
   const trialEnds = new Date(now + 30 * 86400000).toISOString();
 
-  const provisioned = withTransaction(() => {
-    const staffExists = db.prepare('SELECT id FROM staff WHERE lower(email) = ?').get(cleanEmail);
+  const provisioned = await withTransaction(async () => {
+    const staffExists = await db.prepare('SELECT id FROM staff WHERE lower(email) = ?').get(cleanEmail);
     if (staffExists) return fail('CONFLICT', 'An account with this email already exists. Sign in instead.', 'email');
 
+    const existingSlugs = new Set((await db.prepare('SELECT lower(slug) as slug FROM tenants').all()).map((r) => r.slug));
     const slug = resolveUniqueSlug(
       rName,
-      (candidate) => !!db.prepare('SELECT id FROM tenants WHERE lower(slug) = ?').get(candidate),
+      (candidate) => existingSlugs.has(candidate),
       () => randomBytes(2).toString('hex')
     );
 
     const tenantId = `t-${randomBytes(4).toString('hex')}`;
     let code = (rName.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'RST').padEnd(3, 'X');
-    while (db.prepare('SELECT id FROM tenants WHERE code = ?').get(code)) {
+    while (await db.prepare('SELECT id FROM tenants WHERE code = ?').get(code)) {
       code = `${code.slice(0, 2)}${randomBytes(2).toString('hex').slice(0, 2).toUpperCase()}`;
     }
 
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO tenants (
         id, slug, code, name, city, brand_color, address, phone, accepting_orders,
         accept_window_min, delivery_fee, vat_rate, min_order, eta_delivery, eta_pickup,
@@ -129,26 +130,26 @@ export function signupTenant(actor, { ownerName, email, password, restaurantName
     `).run(tenantId, slug, code, rName, city.trim(), city.trim(), String(phone).trim(), trialEnds, now, provisionedPlan);
 
     const staffId = `s-${randomBytes(4).toString('hex')}`;
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO staff (id, tenant_id, name, email, password, role, active, created_at)
       VALUES (?, ?, ?, ?, ?, 'owner', 1, ?)
     `).run(staffId, tenantId, ownerName.trim(), cleanEmail, hashPassword(password), now);
 
-    const insertHour = db.prepare('INSERT OR IGNORE INTO tenant_hours (tenant_id, dow, open, close, closed) VALUES (?, ?, ?, ?, ?)');
+    const insertHour = db.prepare('INSERT INTO tenant_hours (tenant_id, dow, open, close, closed) VALUES (?, ?, ?, ?, ?) ON CONFLICT (tenant_id, dow) DO NOTHING');
     for (const dow of ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']) {
-      insertHour.run(tenantId, dow, '09:00', '22:00', 0);
+      await insertHour.run(tenantId, dow, '09:00', '22:00', 0);
     }
 
-    const insertCat = db.prepare('INSERT OR IGNORE INTO categories (id, tenant_id, name, sort) VALUES (?, ?, ?, ?)');
-    insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Main Dishes', 0);
-    insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Sides & Extras', 1);
-    insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Drinks', 2);
+    const insertCat = db.prepare('INSERT INTO categories (id, tenant_id, name, sort) VALUES (?, ?, ?, ?) ON CONFLICT (tenant_id, id) DO NOTHING');
+    await insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Main Dishes', 0);
+    await insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Sides & Extras', 1);
+    await insertCat.run(`cat-${randomBytes(4).toString('hex')}`, tenantId, 'Drinks', 2);
 
-    db.prepare('INSERT OR IGNORE INTO delivery_zones (id, tenant_id, name, fee, sort) VALUES (?, ?, ?, ?, ?)')
+    await db.prepare('INSERT INTO delivery_zones (id, tenant_id, name, fee, sort) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING')
       .run(`z-${randomBytes(4).toString('hex')}`, tenantId, 'Standard / Citywide Delivery', 1500, 0);
 
     const sessionToken = randomBytes(24).toString('hex');
-    db.prepare('INSERT INTO sessions (token, staff_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
+    await db.prepare('INSERT INTO sessions (token, staff_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
       .run(hashToken(sessionToken), staffId, now, now + 30 * 86400000);
 
     return ok({

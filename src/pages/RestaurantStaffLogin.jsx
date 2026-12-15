@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
-import { ArrowLeft, ChefHat, Lock, Store } from 'lucide-react';
+import { ArrowLeft, ChefHat, Lock } from 'lucide-react';
 import { useMutation, useSession } from '../api/react';
 import { DEMO_MODE } from '../config';
 import { isPlatformStaff } from '../data/platformRoles';
@@ -81,27 +81,29 @@ export default function RestaurantStaffLogin() {
           <ArrowLeft size={14} /> Back to {tenant.name} menu
         </Link>
 
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-            {tenant.logo ? (
-              <img
-                src={tenant.logo}
-                alt={tenant.name}
-                style={{ width: 48, height: 48, borderRadius: 12, objectFit: 'cover', border: '1px solid var(--line)' }}
-              />
-            ) : (
-              <span className="avatar" style={{ background: 'var(--brand-soft)', color: 'var(--brand-strong)' }}>
-                <Store size={22} />
-              </span>
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+            <img
+              src="/rorder-logo.png"
+              alt="roder"
+              style={{ height: 44, width: 'auto', borderRadius: 10, objectFit: 'contain' }}
+            />
+            {tenant.logo && (
+              <>
+                <span className="muted" aria-hidden="true" style={{ fontWeight: 700 }}>×</span>
+                <img
+                  src={tenant.logo}
+                  alt={tenant.name}
+                  style={{ width: 44, height: 44, borderRadius: 10, objectFit: 'cover', border: '1px solid var(--line)' }}
+                />
+              </>
             )}
-            <div>
-              <span className="chip chip-brand" style={{ fontSize: '0.75rem', padding: '2px 8px' }}>
-                Staff Portal
-              </span>
-              <h1 style={{ fontSize: '1.35rem', margin: '4px 0 0 0' }}>{tenant.name}</h1>
-            </div>
           </div>
-          <p className="muted" style={{ fontSize: '0.86rem', marginTop: 4 }}>
+          <span className="chip chip-brand" style={{ fontSize: '0.75rem', padding: '2px 10px' }}>
+            Staff Portal
+          </span>
+          <h1 style={{ fontSize: '1.35rem', margin: '6px 0 0 0' }}>{tenant.name}</h1>
+          <p className="muted" style={{ fontSize: '0.86rem', marginTop: 6 }}>
             Sign in to access your kitchen screen, live orders, and rider dispatch.
           </p>
         </div>
