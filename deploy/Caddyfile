@@ -1,0 +1,20 @@
+{
+  email ibamidele@gmail.com
+}
+
+www.roder.com.ng {
+  redir https://roder.com.ng{uri} 301
+}
+
+roder.com.ng {
+  encode zstd gzip
+
+  reverse_proxy roder:3001 {
+    # Disable response buffering so real-time KDS Server-Sent Events (/events) stream instantly
+    flush_interval -1
+    header_up Host {host}
+    header_up X-Real-IP {remote_host}
+    header_up X-Forwarded-For {remote_host}
+    header_up X-Forwarded-Proto {scheme}
+  }
+}
