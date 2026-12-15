@@ -31,11 +31,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: npm run build
       - name: Run unit and PostgreSQL integration tests
         env:
           DATABASE_URL: postgres://roder:roder_ci_password@127.0.0.1:5432/roder_test
         run: npx vitest run --fileParallelism=false
-      - run: npm run build
       - name: Install Chrome for end-to-end tests
         run: npx playwright install chrome --with-deps
       - name: End-to-end and accessibility tests
