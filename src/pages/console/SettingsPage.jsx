@@ -45,6 +45,7 @@ function useSave(tenant) {
       toast.success('Saved.');
     } else {
       setErrors({ [result.field ?? 'form']: result.error });
+      toast.error(result.error || 'Could not save changes.');
     }
     return result.ok;
   };
@@ -54,9 +55,10 @@ function useSave(tenant) {
 const FieldError = ({ errors, name }) => (errors[name] ? <span className="error-text" role="alert">{errors[name]}</span> : null);
 
 function Actions({ pending, errors }) {
+  const firstError = errors.form || Object.values(errors).find(Boolean);
   return (
     <div style={{ display: 'grid', gap: 10 }}>
-      {errors.form && <p className="error-text" role="alert">{errors.form}</p>}
+      {firstError && <p className="error-text" role="alert">{firstError}</p>}
       <button className="btn btn-primary" style={{ justifySelf: 'start' }} disabled={pending}>{pending ? 'Saving…' : 'Save changes'}</button>
     </div>
   );
@@ -67,9 +69,9 @@ function Actions({ pending, errors }) {
 function ProfileTab({ tenant }) {
   const { save, pending, errors, setErrors } = useSave(tenant);
   const [d, setD] = useState({
-    name: tenant.name, city: tenant.city, tagline: tenant.tagline, heroHeadline: tenant.heroHeadline,
-    address: tenant.address, phone: tenant.phone, whatsapp: tenant.whatsapp, brandColor: tenant.brandColor,
-    logo: tenant.logo, heroImage: tenant.heroImage,
+    name: tenant.name || '', city: tenant.city || '', tagline: tenant.tagline || '', heroHeadline: tenant.heroHeadline || '',
+    address: tenant.address || '', phone: tenant.phone || '', whatsapp: tenant.whatsapp || '', brandColor: tenant.brandColor || '#f97316',
+    logo: tenant.logo || '', heroImage: tenant.heroImage || '',
     story: tenant.story || '',
     instagram: tenant.instagram || '',
     tiktok: tenant.tiktok || '',
@@ -225,6 +227,7 @@ function HoursTab({ tenant }) {
         <span><b>Taking orders</b><br /><span className="tiny">Turn off to pause the storefront straight away (kitchen overwhelmed, out of gas…).</span></span>
         <input type="checkbox" checked={accepting} onChange={(e) => setAccepting(e.target.checked)} style={{ width: 22, height: 22 }} />
       </label>
+      <FieldError errors={errors} name="acceptingOrders" />
 
       <div>
         <div className="row"><b>Weekly schedule (Nigerian time)</b><button type="button" className="link-btn tiny" onClick={copyMonday}>Copy Monday to all days</button></div>

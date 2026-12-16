@@ -49,19 +49,19 @@ export async function getTenantBySlug(slug) {
       id: t.id,
       slug: t.slug,
       code: t.code,
-      name: t.name,
-      city: t.city,
-      tagline: t.tagline,
+      name: t.name || '',
+      city: t.city || '',
+      tagline: t.tagline || '',
       cuisines: JSON.parse(t.cuisines || '[]'),
-      brandColor: t.brand_color,
-      logo: t.logo,
-      heroImage: t.hero_image,
-      heroHeadline: t.hero_headline,
-      address: t.address,
-      phone: t.phone,
-      whatsapp: t.whatsapp,
+      brandColor: t.brand_color || '#f97316',
+      logo: t.logo || '',
+      heroImage: t.hero_image || '',
+      heroHeadline: t.hero_headline || '',
+      address: t.address || '',
+      phone: t.phone || '',
+      whatsapp: t.whatsapp || '',
       acceptingOrders: !!t.accepting_orders,
-      closedOn: t.closed_on,
+      closedOn: t.closed_on || '',
       acceptWindowMin: t.accept_window_min,
       deliveryFee: t.delivery_fee,
       vatRate: t.vat_rate,
@@ -141,19 +141,19 @@ export async function getTenantAdmin(actor, { tenantId }) {
       id: t.id,
       slug: t.slug,
       code: t.code,
-      name: t.name,
-      city: t.city,
-      tagline: t.tagline,
+      name: t.name || '',
+      city: t.city || '',
+      tagline: t.tagline || '',
       cuisines: JSON.parse(t.cuisines || '[]'),
-      brandColor: t.brand_color,
-      logo: t.logo,
-      heroImage: t.hero_image,
-      heroHeadline: t.hero_headline,
-      address: t.address,
-      phone: t.phone,
-      whatsapp: t.whatsapp,
+      brandColor: t.brand_color || '#f97316',
+      logo: t.logo || '',
+      heroImage: t.hero_image || '',
+      heroHeadline: t.hero_headline || '',
+      address: t.address || '',
+      phone: t.phone || '',
+      whatsapp: t.whatsapp || '',
       acceptingOrders: !!t.accepting_orders,
-      closedOn: t.closed_on,
+      closedOn: t.closed_on || '',
       acceptWindowMin: t.accept_window_min,
       deliveryFee: t.delivery_fee,
       vatRate: t.vat_rate,
@@ -196,16 +196,16 @@ export async function getTenantAdmin(actor, { tenantId }) {
 const TENANT_FIELD_VALIDATORS = {
   name: (v) => isTenantStr(v, 2, 60) || 'Name must be 2 to 60 characters.',
   city: (v) => isTenantStr(v, 2, 60) || 'City must be 2 to 60 characters.',
-  tagline: (v) => (typeof v === 'string' && v.length <= 140) || 'Tagline must be 140 characters or fewer.',
-  heroHeadline: (v) => (typeof v === 'string' && v.length <= 90) || 'Headline must be 90 characters or fewer.',
-  address: (v) => isTenantStr(v, 5, 200) || 'Enter the restaurant address.',
+  tagline: (v) => v == null || (typeof v === 'string' && v.length <= 140) || 'Tagline must be 140 characters or fewer.',
+  heroHeadline: (v) => v == null || (typeof v === 'string' && v.length <= 90) || 'Headline must be 90 characters or fewer.',
+  address: (v) => isTenantStr(v, 5, 200) || 'Enter the restaurant address (at least 5 characters).',
   phone: (v) => (typeof v === 'string' && PHONE_PATTERN.test(v.trim())) || 'Enter a valid phone number.',
-  whatsapp: (v) => v === '' || /^\d{10,15}$/.test(String(v).trim()) || 'WhatsApp number must be digits with the country code, e.g. 2348012345678.',
+  whatsapp: (v) => v == null || v === '' || /^\d{10,15}$/.test(String(v).trim()) || 'WhatsApp number must be digits with the country code, e.g. 2348012345678.',
   brandColor: (v) => isHexColor(v) || 'Use a 6-digit colour code like #f97316.',
-  logo: (v) => isTenantImg(v) || 'Logo must be a valid image.',
-  heroImage: (v) => v === '' || (typeof v === 'string' && isTenantImg(v)) || 'Cover photo must be a valid image.',
+  logo: (v) => v == null || isTenantImg(v) || 'Logo must be a valid image.',
+  heroImage: (v) => v == null || v === '' || (typeof v === 'string' && isTenantImg(v)) || 'Cover photo must be a valid image.',
   acceptingOrders: (v) => typeof v === 'boolean' || 'Invalid value.',
-  closedOn: (v) => v === '' || v === null || /^\d{4}-\d\d-\d\d$/.test(v) || 'Invalid date.',
+  closedOn: (v) => v == null || v === '' || /^\d{4}-\d\d-\d\d$/.test(v) || 'Invalid date.',
   hours: (v) => validateSchedule(v) ?? true,
   acceptWindowMin: (v) => isTenantInt(v, 2, 60) || 'Accept window must be a whole number from 2 to 60.',
   deliveryFee: (v) => isTenantInt(v, 0, 100000) || 'Delivery fee must be a whole number from 0 to 100,000.',
@@ -215,13 +215,13 @@ const TENANT_FIELD_VALIDATORS = {
   etaDelivery: (v) => isTenantInt(v, 5, 240) || 'Delivery time must be 5 to 240 minutes.',
   etaPickup: (v) => isTenantInt(v, 5, 240) || 'Pickup time must be 5 to 240 minutes.',
   codCap: (v) => isTenantInt(v, 0, 10_000_000) || 'Cash limit must be a whole number, or 0 for no limit.',
-  instagram: (v) => v === '' || (typeof v === 'string' && v.length <= 60) || 'Instagram handle or URL must be 60 characters or fewer.',
-  tiktok: (v) => v === '' || (typeof v === 'string' && v.length <= 60) || 'TikTok handle or URL must be 60 characters or fewer.',
+  instagram: (v) => v == null || v === '' || (typeof v === 'string' && v.length <= 60) || 'Instagram handle or URL must be 60 characters or fewer.',
+  tiktok: (v) => v == null || v === '' || (typeof v === 'string' && v.length <= 60) || 'TikTok handle or URL must be 60 characters or fewer.',
   requireDeliveryOtp: (v) => typeof v === 'boolean' || 'Invalid delivery PIN setting.',
   paystackTransferEnabled: (v) => typeof v === 'boolean' || 'Invalid Paystack transfer setting.',
-  story: (v) => v === '' || (typeof v === 'string' && v.length <= 1000) || 'Story must be 1,000 characters or fewer.',
-  googleMapsUrl: (v) => v === '' || (typeof v === 'string' && (v.startsWith('https://') || v.startsWith('http://'))) || 'Enter a valid Google Maps link (https://...).',
-  customDomain: (v) => v === '' || (typeof v === 'string' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(v.trim())) || 'Enter a valid custom domain, e.g. order.afnahkitchen.com.',
+  story: (v) => v == null || v === '' || (typeof v === 'string' && v.length <= 1000) || 'Story must be 1,000 characters or fewer.',
+  googleMapsUrl: (v) => v == null || v === '' || (typeof v === 'string' && (v.startsWith('https://') || v.startsWith('http://'))) || 'Enter a valid Google Maps link (https://...).',
+  customDomain: (v) => v == null || v === '' || (typeof v === 'string' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(v.trim())) || 'Enter a valid custom domain, e.g. order.afnahkitchen.com.',
   blockedPhones: (v) => (Array.isArray(v) && v.length <= 200 && v.every((p) => typeof p === 'string' && PHONE_PATTERN.test(p))) || 'Enter valid phone numbers.',
   bank: (v) => {
     const any = v && (v.bankName || v.accountName || v.accountNumber);
@@ -421,7 +421,11 @@ export async function submitOwnerKyc(actor, { tenantId, nin, ownerName, fullName
       now
     );
 
-    await db.prepare('UPDATE tenants SET kyc_status = ? WHERE id = ?').run(kycResult.status, tenantId);
+    if (kycResult.status === 'verified') {
+      await db.prepare('UPDATE tenants SET kyc_status = ?, accepting_orders = 1 WHERE id = ?').run(kycResult.status, tenantId);
+    } else {
+      await db.prepare('UPDATE tenants SET kyc_status = ? WHERE id = ?').run(kycResult.status, tenantId);
+    }
   });
 
   realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
@@ -459,7 +463,11 @@ export async function reviewTenantKyc(actor, { tenantId, status, rejectionReason
       tenantId
     );
 
-    await db.prepare('UPDATE tenants SET kyc_status = ? WHERE id = ?').run(status, tenantId);
+    if (status === 'verified') {
+      await db.prepare('UPDATE tenants SET kyc_status = ?, accepting_orders = 1 WHERE id = ?').run(status, tenantId);
+    } else {
+      await db.prepare('UPDATE tenants SET kyc_status = ? WHERE id = ?').run(status, tenantId);
+    }
   });
 
   realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
