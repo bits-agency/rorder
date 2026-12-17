@@ -231,6 +231,11 @@ export default function Tracker() {
           </span>
         </div>
         <p className="print-only">{tenant.name} · {tenant.address} · {tenant.phone}</p>
+        <p className="print-only" style={{ fontWeight: 700 }}>
+          {order.payment.status === 'paid'
+            ? `RECEIPT · PAID (${PAYMENT_METHOD_LABELS[order.payment.method]})`
+            : `ORDER SUMMARY · UNPAID (${PAYMENT_METHOD_LABELS[order.payment.method]})`}
+        </p>
         <div className="order-lines">
           {order.items.map((l, i) => (
             <div key={i} className="row">
@@ -261,7 +266,9 @@ export default function Tracker() {
         <div className="row-wrap" style={{ marginTop: 6 }}>
           <a className="btn btn-outline btn-sm" href={`tel:${tenant.phone.replace(/\s/g, '')}`}><Phone size={14} /> Call restaurant</a>
           {tenant.whatsapp && <a className="btn btn-outline btn-sm" href={`https://wa.me/${tenant.whatsapp}?text=${waText}`} target="_blank" rel="noreferrer"><MessageCircle size={14} /> WhatsApp</a>}
-          <button className="btn btn-light btn-sm" onClick={() => window.print()}><Printer size={14} /> Print receipt</button>
+          <button className="btn btn-light btn-sm" onClick={() => window.print()}>
+            <Printer size={14} /> {order.payment.status === 'paid' ? 'Print receipt' : 'Print order summary'}
+          </button>
         </div>
       </section>
     </>
