@@ -353,6 +353,11 @@ function ReasonDialog({ order, action, onClose, onConfirm }) {
       <div className="sheet-body">
         <h2>{verb} order {order.id}?</h2>
         <p className="muted">The customer will see the reason.</p>
+        {(order.payment?.status === 'paid' || order.payment?.status === 'awaiting_confirmation') && (
+          <div className="banner banner-warn" style={{ margin: 0, fontSize: '0.84rem' }}>
+            <b>Refund reminder:</b> This order is marked <b>{PAYMENT_LABELS[order.payment.status]}</b> ({formatNaira(order.total)}). Since payment went directly to your account, please refund the customer ({order.customer.phone}) directly.
+          </div>
+        )}
         <div className="opt-group" role="radiogroup" aria-label="Reason">
           {DECLINE_REASONS.map((r) => (
             <button key={r} type="button" role="radio" aria-checked={reason === r} className={`opt${reason === r ? ' on' : ''}`} onClick={() => setReason(r)}>{r}</button>

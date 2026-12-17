@@ -275,6 +275,28 @@ export default function Tracker() {
             <span className="chip chip-bad" style={{ justifySelf: 'start' }}>{STATUS_LABELS[order.status]}</span>
             <h2>{order.status === 'expired' ? 'The restaurant did not respond in time' : 'This order was cancelled'}</h2>
             <p className="muted">{lastNote}. Please call {tenant.name} on {tenant.phone} if you have questions.</p>
+            {(order.payment.status === 'paid' || order.payment.status === 'awaiting_confirmation') && (
+              <div className="banner banner-warn" style={{ marginTop: 8, display: 'grid', gap: 8 }}>
+                <span>
+                  <b>Already paid ({formatNaira(order.total)})?</b> Payments go directly to {tenant.name}. Contact them below with order <b>{order.id}</b> for your direct refund.
+                </span>
+                <div className="row-wrap" style={{ gap: 8 }}>
+                  {tenant.whatsapp && (
+                    <a
+                      className="btn btn-primary btn-sm"
+                      href={`https://wa.me/${waNumber(tenant.whatsapp)}?text=${encodeURIComponent(`Hello ${tenant.name}, my order ${order.id} (${formatNaira(order.total)}) was cancelled after payment. Please assist with my refund.`)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <MessageCircle size={14} /> Request refund on WhatsApp
+                    </a>
+                  )}
+                  <a className="btn btn-light btn-sm" href={`tel:${tenant.phone.replace(/\s/g, '')}`}>
+                    <Phone size={14} /> Call {tenant.phone}
+                  </a>
+                </div>
+              </div>
+            )}
           </>
         ) : complete ? (
           <>
