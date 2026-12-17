@@ -45,7 +45,14 @@ function useSave(tenant) {
       toast.success('Saved.');
     } else {
       setErrors({ [result.field ?? 'form']: result.error });
-      toast.error(result.error || 'Could not save changes.');
+      if (result.field) {
+        toast.error('Please check the highlighted field above.');
+        setTimeout(() => {
+          document.querySelector('[role="alert"].error-text, [aria-invalid="true"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 50);
+      } else {
+        toast.error(result.error || 'Could not save changes.');
+      }
     }
     return result.ok;
   };
@@ -55,10 +62,11 @@ function useSave(tenant) {
 const FieldError = ({ errors, name }) => (errors[name] ? <span className="error-text" role="alert">{errors[name]}</span> : null);
 
 function Actions({ pending, errors }) {
-  const firstError = errors.form || Object.values(errors).find(Boolean);
+  const hasFieldError = !errors.form && Object.values(errors).some(Boolean);
   return (
     <div style={{ display: 'grid', gap: 10 }}>
-      {firstError && <p className="error-text" role="alert">{firstError}</p>}
+      {errors.form && <p className="error-text" role="alert">{errors.form}</p>}
+      {hasFieldError && <p className="error-text">Please fix the highlighted field above and try again.</p>}
       <button className="btn btn-primary" style={{ justifySelf: 'start' }} disabled={pending}>{pending ? 'Saving…' : 'Save changes'}</button>
     </div>
   );
