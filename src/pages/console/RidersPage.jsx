@@ -47,7 +47,7 @@ export default function RidersPage() {
       return;
     }
     if (!PHONE_PATTERN.test(form.phone.trim())) {
-      setErrors({ phone: 'Enter a valid Nigerian phone number.' });
+      setErrors({ phone: 'Enter a valid 11-digit Nigerian phone number (e.g. 08031234567) or +2348031234567.' });
       return;
     }
 
@@ -258,7 +258,7 @@ export default function RidersPage() {
                           </div>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
                           <div style={{ textAlign: 'right' }}>
                             <small className="muted" style={{ display: 'block', fontSize: '0.75rem' }}>Cash Collected</small>
                             <b style={{ fontSize: '0.95rem' }}>{formatNaira(cashCollected)}</b>
@@ -269,6 +269,17 @@ export default function RidersPage() {
                               {formatNaira(cashPending)}
                             </b>
                           </div>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${rider.active ? 'btn-outline' : 'btn-light'}`}
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              const res = await setActive({ tenantId: tenant.id, riderId: rider.id, active: !rider.active });
+                              if (res?.ok) reconQuery.refetch();
+                            }}
+                          >
+                            {rider.active ? 'Deactivate' : 'Activate'}
+                          </button>
                         </div>
                       </div>
 
@@ -496,7 +507,8 @@ export default function RidersPage() {
               <input
                 className="input"
                 type="tel"
-                placeholder="+2348012345678"
+                maxLength={15}
+                placeholder="08012345678"
                 value={form.phone}
                 onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
                 aria-invalid={!!errors.phone}

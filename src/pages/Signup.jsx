@@ -43,10 +43,10 @@ export default function Signup() {
     const next = {};
     if (fields.includes('ownerName') && form.ownerName.trim().length < 2) next.ownerName = 'Enter your name.';
     if (fields.includes('email') && !EMAIL.test(form.email.trim())) next.email = 'Enter a valid email address.';
-    if (fields.includes('password') && form.password.length < 8) next.password = 'Use at least 8 characters.';
+    if (fields.includes('password') && form.password.length < 8) next.password = 'Password must be at least 8 characters.';
     if (fields.includes('restaurantName') && form.restaurantName.trim().length < 2) next.restaurantName = 'Enter your restaurant’s name.';
     if (fields.includes('city') && form.city.trim().length < 2) next.city = 'Enter your city.';
-    if (fields.includes('phone') && !PHONE_PATTERN.test(form.phone.trim())) next.phone = 'Enter a valid phone number.';
+    if (fields.includes('phone') && !PHONE_PATTERN.test(form.phone.trim())) next.phone = 'Enter a valid 11-digit phone number (e.g. 08031234567) or +2348031234567.';
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -76,7 +76,7 @@ export default function Signup() {
     <label className="field">
       <span>{label}</span>
       <input className="input" value={form[key]} onChange={set(key)} aria-invalid={!!errors[key]} {...props} />
-      {errors[key] && <span className="error-text">{errors[key]}</span>}
+      {errors[key] && <span className="error-text" role="alert">{errors[key]}</span>}
     </label>
   );
 

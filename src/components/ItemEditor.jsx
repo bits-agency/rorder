@@ -11,7 +11,7 @@ const blank = (categoryId) => ({
 
 // Create or edit a menu item, including option groups. `onSave` returns a server result; field
 // errors from the server are shown next to the field that caused them.
-export default function ItemEditor({ item, categories, onSave, onDelete, onClose }) {
+export default function ItemEditor({ item, categories, onCreateCategory, onSave, onDelete, onClose }) {
   const { confirm } = useFeedback();
   const [draft, setDraft] = useState(() =>
     item
@@ -26,6 +26,9 @@ export default function ItemEditor({ item, categories, onSave, onDelete, onClose
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [addingCat, setAddingCat] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [catSaving, setCatSaving] = useState(false);
   const fileRef = useRef(null);
 
   const set = (k) => (e) => setDraft((d) => ({ ...d, [k]: e.target.value }));
@@ -117,10 +120,53 @@ export default function ItemEditor({ item, categories, onSave, onDelete, onClose
             </div>
           </div>
 
-          <label className="field"><span>Category</span>
-            <select className="select" value={draft.categoryId} onChange={set('categoryId')} aria-invalid={!!errors.categoryId}>
+          <div className="field">
+            <div className="row" style={{ alignItems: 'center' }}>
+              <span>Category</span>
+              {onCreateCategory && !addingCat && (
+                <button type="button" className="link-btn tiny" onClick={() => { setAddingCat(true); setErrors((e) => ({ ...e, categoryId: undefined })); }}>
+                  + New category
+                </button>
+              )}
+            </div>
+            <select className="select" aria-label="Category" value={draft.categoryId} onChange={set('categoryId')} aria-invalid={!!errors.categoryId}>
               {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>{fieldError('categoryId')}</label>
+            </select>
+            {addingCat && (
+              <div className="row-wrap" style={{ flexWrap: 'nowrap', marginTop: 4 }}>
+                <input
+                  className="input"
+                  style={{ flex: 1, minWidth: 0 }}
+                  placeholder="e.g. Chicken, Grills, Swallow, Shawarma"
+                  value={newCatName}
+                  onChange={(e) => setNewCatName(e.target.value)}
+                  maxLength={40}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={catSaving || newCatName.trim().length < 2}
+                  onClick={async () => {
+                    setCatSaving(true);
+                    const res = await onCreateCategory(newCatName.trim());
+                    setCatSaving(false);
+                    if (res?.ok) {
+                      const createdId = res.category?.id || res.tenant?.categories?.slice(-1)?.[0]?.id;
+                      if (createdId) setDraft((d) => ({ ...d, categoryId: createdId }));
+                      setNewCatName('');
+                      setAddingCat(false);
+                    } else if (res?.error) {
+                      setErrors((e) => ({ ...e, categoryId: res.error }));
+                    }
+                  }}
+                >
+                  {catSaving ? 'Adding…' : 'Add'}
+                </button>
+                <button type="button" className="btn btn-light btn-sm" onClick={() => { setAddingCat(false); setNewCatName(''); }}>Cancel</button>
+              </div>
+            )}
+            {fieldError('categoryId')}
+          </div>
           <label className="field"><span>Description ({draft.description.length}/300)</span>
             <textarea className="textarea" maxLength={300} value={draft.description} onChange={set('description')} />{fieldError('description')}</label>
           <label className="row" style={{ cursor: 'pointer' }}>

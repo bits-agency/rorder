@@ -92,8 +92,9 @@ a { color: inherit; text-decoration: none; }
   background: #f6f5f4; transition: border-color 0.15s, background 0.15s;
 }
 .input:focus, .select:focus, .textarea:focus { outline: none; border-color: var(--brand); background: #fff; }
+.input[aria-invalid="true"], .select[aria-invalid="true"], .textarea[aria-invalid="true"] { border-color: var(--bad); background: #fef2f2; }
 .textarea { resize: vertical; min-height: 70px; border-radius: 16px; }
-.error-text { color: var(--bad); font-size: 0.8rem; font-weight: 500; }
+.error-text { color: var(--bad); font-size: 0.82rem; font-weight: 600; }
 
 /* ── Chips, badges ─────────────────────────────────── */
 .chip {

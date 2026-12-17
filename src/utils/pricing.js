@@ -24,7 +24,9 @@ export function calcTotals(subtotal, vatRate, deliveryFee) {
 }
 
 // Phone helpers shared by forms and the server.
-export const PHONE_PATTERN = /^\+?[\d\s()-]{10,}$/;
+// Accepts 11-digit Nigerian local numbers (070/080/081/090/091..., optional spaces/dashes)
+// or international numbers (+234 / 234 + 10 digits, or E.164 10-15 digits). Rejects typos like 14+ local digits.
+export const PHONE_PATTERN = /^(?:0\d(?:[\s-]?\d){9}|\+?234(?:[\s-]?\d){10}|\+\d(?:[\s-]?\d){9,14})$/;
 export const phoneDigits = (phone) => String(phone ?? '').replace(/\D/g, '');
 export const samePhone = (a, b) => phoneDigits(a).slice(-10) === phoneDigits(b).slice(-10);
 

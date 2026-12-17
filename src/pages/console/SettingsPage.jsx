@@ -200,8 +200,8 @@ function ProfileTab({ tenant }) {
 
       <label className="field"><span>Address</span><input className="input" value={d.address} onChange={set('address')} /><FieldError errors={errors} name="address" /></label>
       <div className="row-wrap">
-        <label className="field" style={{ flex: 1 }}><span>Phone</span><input className="input" type="tel" value={d.phone} onChange={set('phone')} /><FieldError errors={errors} name="phone" /></label>
-        <label className="field" style={{ flex: 1 }}><span>WhatsApp (digits, with country code)</span><input className="input" inputMode="numeric" placeholder="2348012345678" value={d.whatsapp} onChange={set('whatsapp')} /><FieldError errors={errors} name="whatsapp" /></label>
+        <label className="field" style={{ flex: 1 }}><span>Phone</span><input className="input" type="tel" maxLength={15} placeholder="08012345678" value={d.phone} onChange={set('phone')} /><FieldError errors={errors} name="phone" /></label>
+        <label className="field" style={{ flex: 1 }}><span>WhatsApp number</span><input className="input" type="tel" inputMode="numeric" maxLength={15} placeholder="08012345678 or 2348012345678" value={d.whatsapp} onChange={set('whatsapp')} /><FieldError errors={errors} name="whatsapp" /></label>
       </div>
       <Actions pending={pending} errors={errors} />
     </form>
@@ -480,7 +480,30 @@ function PaymentsTab({ tenant }) {
         <label className="field"><span>Account number</span><input className="input" inputMode="numeric" maxLength={10} value={d.accountNumber} onChange={set('accountNumber')} style={{ maxWidth: 220 }} /></label>
         <FieldError errors={errors} name="bank" />
       </div>
-      <label className="field"><span>VAT (%)</span><input className="input" type="number" step="0.1" min="0" max="20" value={d.vatPct} onChange={set('vatPct')} style={{ maxWidth: 160 }} /><FieldError errors={errors} name="vatRate" /></label>
+      <div className="field">
+        <span>VAT (%) — Nigeria standard is 7.5% (or 0% if small-business exempt)</span>
+        <div className="row-wrap" style={{ alignItems: 'center', gap: 8 }}>
+          <input
+            className="input"
+            type="number"
+            step="0.5"
+            min="0"
+            max="20"
+            aria-label="VAT (%)"
+            value={d.vatPct}
+            onChange={(e) => {
+              const raw = e.target.value;
+              if (raw === '' || (raw.length <= 5 && Number(raw) >= 0 && Number(raw) <= 20)) {
+                setD((x) => ({ ...x, vatPct: raw }));
+              }
+            }}
+            style={{ maxWidth: 120 }}
+          />
+          <button type="button" className={`btn btn-sm ${Number(d.vatPct) === 0 ? 'btn-primary' : 'btn-outline'}`} onClick={() => setD((x) => ({ ...x, vatPct: '0' }))}>0% Exempt</button>
+          <button type="button" className={`btn btn-sm ${Number(d.vatPct) === 7.5 ? 'btn-primary' : 'btn-outline'}`} onClick={() => setD((x) => ({ ...x, vatPct: '7.5' }))}>7.5% Standard</button>
+        </div>
+        <FieldError errors={errors} name="vatRate" />
+      </div>
 
       <div style={{ display: 'grid', gap: 12, borderTop: '1px solid var(--line)', paddingTop: 16 }}>
         <b>Protect yourself from fake orders</b>

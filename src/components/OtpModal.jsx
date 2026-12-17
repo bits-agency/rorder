@@ -52,7 +52,7 @@ export default function OtpModal({ tenantId, phone, onVerified, onClose }) {
         <div>
           <h2>Verify your phone</h2>
           <p className="muted" style={{ marginTop: 6 }}>
-            We sent a 6-digit code to <b>{phone}</b>. This confirms the number is yours before the restaurant starts cooking.
+            We sent a 6-digit code via <b>SMS</b> to <b>{phone}</b>. Enter it below to confirm your number before the restaurant starts cooking.
           </p>
         </div>
         {demoCode && <p className="banner banner-warn" style={{ margin: 0 }}>Demo mode: your code is <b>{demoCode}</b>. A real code arrives by SMS or WhatsApp.</p>}

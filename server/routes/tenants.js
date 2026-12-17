@@ -200,7 +200,7 @@ const TENANT_FIELD_VALIDATORS = {
   heroHeadline: (v) => v == null || (typeof v === 'string' && v.length <= 90) || 'Headline must be 90 characters or fewer.',
   address: (v) => isTenantStr(v, 5, 200) || 'Enter the restaurant address (at least 5 characters).',
   phone: (v) => (typeof v === 'string' && PHONE_PATTERN.test(v.trim())) || 'Enter a valid phone number.',
-  whatsapp: (v) => v == null || v === '' || /^\d{10,15}$/.test(String(v).trim()) || 'WhatsApp number must be digits with the country code, e.g. 2348012345678.',
+  whatsapp: (v) => v == null || v === '' || PHONE_PATTERN.test(String(v).trim()) || /^\d{10,15}$/.test(String(v).trim()) || 'Enter a valid WhatsApp number (e.g. 08012345678 or 2348012345678).',
   brandColor: (v) => isHexColor(v) || 'Use a 6-digit colour code like #f97316.',
   logo: (v) => v == null || isTenantImg(v) || 'Logo must be a valid image.',
   heroImage: (v) => v == null || v === '' || (typeof v === 'string' && isTenantImg(v)) || 'Cover photo must be a valid image.',
@@ -252,7 +252,9 @@ export async function updateTenant(actor, { tenantId, patch }) {
     const t = await db.prepare('SELECT * FROM tenants WHERE id = ?').get(tenantId);
     if (!t) return fail('NOT_FOUND', 'Restaurant not found.');
 
-    for (const [k, rawVal] of Object.entries(patch)) {
+    const normalizedPatch = { ...patch };
+
+    for (const [k, rawVal] of Object.entries(normalizedPatch)) {
       const check = TENANT_FIELD_VALIDATORS[k];
       if (!check) continue;
       const verdict = check(rawVal);
@@ -288,9 +290,9 @@ export async function updateTenant(actor, { tenantId, patch }) {
     };
 
     for (const k of scalarFields) {
-      if (!(k in patch)) continue;
+      if (!(k in normalizedPatch)) continue;
       const col = dbFieldMap[k] || k;
-      let val = patch[k];
+      let val = normalizedPatch[k];
       if (k === 'acceptingOrders') {
         if (val && t.kyc_status !== 'verified') {
           return fail('KYC_REQUIRED', 'Please complete your National Identity (NIN) verification before opening your storefront to accept orders.', 'acceptingOrders');

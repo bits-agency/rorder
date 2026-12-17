@@ -149,7 +149,9 @@ export async function placeOrder({ tenantId, draft, idempotencyKey = null }) {
       if (tenant.cod_cap > 0 && totals.total > tenant.cod_cap) {
         return fail('COD_LIMIT', `Cash orders are limited to ₦${tenant.cod_cap.toLocaleString('en-NG')}. Please pay by bank transfer or call the restaurant.`);
       }
-      if (!(await isPhoneVerified(tenantId, customer.phone))) {
+      // Only require SMS phone OTP in production when an SMS provider (Termii) is configured.
+      const smsOtpEnabled = Boolean(process.env.TERMII_API_KEY) || process.env.NODE_ENV !== 'production';
+      if (smsOtpEnabled && !(await isPhoneVerified(tenantId, customer.phone))) {
         return fail('OTP_REQUIRED', 'Verify your phone number to place a cash order.');
       }
     }

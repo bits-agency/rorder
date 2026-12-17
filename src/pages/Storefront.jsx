@@ -105,7 +105,7 @@ export default function Storefront() {
   const submit = async () => {
     const next = {};
     if (form.name.trim().length < 2) next.name = 'Enter your name.';
-    if (!PHONE_PATTERN.test(form.phone.trim())) next.phone = 'Enter a valid phone number.';
+    if (!PHONE_PATTERN.test(form.phone.trim())) next.phone = 'Enter a valid 11-digit phone number (e.g. 08031234567) or +2348031234567.';
     if (form.orderType === 'delivery') {
       if (form.address.trim().length < 5) next.address = 'Enter your delivery address.';
       if (zones.length > 0 && !zoneId && tenant.deliveryMode !== 'pay_rider' && tenant.deliveryMode !== 'free') next.zoneId = 'Choose your delivery area.';
@@ -154,7 +154,7 @@ export default function Storefront() {
           <input className="input" value={form.name} onChange={setField('name')} autoComplete="name" aria-invalid={!!errors.name} />
           {errors.name && <span className="error-text">{errors.name}</span>}</label>
         <label className="field"><span>Phone</span>
-          <input className="input" type="tel" value={form.phone} onChange={setField('phone')} autoComplete="tel" placeholder="+234…" aria-invalid={!!errors.phone} />
+          <input className="input" type="tel" maxLength={15} value={form.phone} onChange={setField('phone')} autoComplete="tel" placeholder="08031234567" aria-invalid={!!errors.phone} />
           {errors.phone && <span className="error-text">{errors.phone}</span>}</label>
         {form.orderType === 'delivery' ? (
           <>

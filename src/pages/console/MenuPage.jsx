@@ -18,6 +18,7 @@ export default function MenuPage() {
   const [saveItem] = useMutation('saveMenuItem', { silent: true });
   const [deleteItem] = useMutation('deleteMenuItem');
   const [moveItem] = useMutation('moveMenuItem');
+  const [addCategory] = useMutation('addCategory', { silent: true });
 
   const canEdit = session.role !== 'kitchen';
   const categories = tenant.categories || [];
@@ -115,7 +116,20 @@ export default function MenuPage() {
 
       {canEdit && <CategoryManager tenant={tenant} itemCount={(id) => items.filter((m) => m.categoryId === id).length} />}
 
-      {editor && <ItemEditor item={editor.item} categories={categories} onSave={save} onDelete={remove} onClose={() => setEditor(null)} />}
+      {editor && (
+        <ItemEditor
+          item={editor.item}
+          categories={categories}
+          onCreateCategory={async (name) => {
+            const res = await addCategory({ tenantId: tenant.id, name });
+            if (res.ok) toast.success(`Category “${name.trim()}” added.`);
+            return res;
+          }}
+          onSave={save}
+          onDelete={remove}
+          onClose={() => setEditor(null)}
+        />
+      )}
     </>
   );
 }
