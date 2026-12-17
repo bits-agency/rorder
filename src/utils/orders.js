@@ -23,8 +23,8 @@ export function statusFlow(orderType) {
     : ['placed', 'preparing', 'ready', 'out_for_delivery', 'delivered'];
 }
 
-const STAFF = ['owner', 'manager', 'kitchen', 'platform_admin'];
-const MANAGERS = ['owner', 'manager', 'platform_admin'];
+const STAFF = ['owner', 'manager', 'kitchen', 'platform_admin', 'super_admin'];
+const MANAGERS = ['owner', 'manager', 'platform_admin', 'super_admin'];
 
 // action -> allowed source statuses, target status, who may do it, optional order type
 export const ACTIONS = {

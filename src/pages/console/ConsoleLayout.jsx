@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { Bike, ChartColumn, ClipboardList, CreditCard, ExternalLink, LogOut, Settings, ShieldCheck, UsersRound, UtensilsCrossed } from 'lucide-react';
 import AppShell from '../../components/AppShell';
+import { useFeedback } from '../../components/feedback';
 import { subscribeRealtimeChannel } from '../../api/db';
 import { useMutation, useQuery, useSession } from '../../api/react';
 import { isPlatformStaff } from '../../data/platformRoles';
@@ -19,6 +20,7 @@ export default function ConsoleLayout() {
   const session = useSession();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const { toast } = useFeedback();
   const [logout] = useMutation('logout', { silent: true });
   const [soundOn, setSoundOn] = useState(() => {
     // Default to true unless explicitly turned off
@@ -71,12 +73,26 @@ export default function ConsoleLayout() {
     window.location.assign('/staff/login');
   };
 
+  const handleBellClick = () => {
+    if (section !== 'orders') {
+      navigate(`${base}/orders`);
+      return;
+    }
+    const newCol = document.querySelector('[aria-label="New"]');
+    newCol?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (newCount > 0) {
+      toast.info(`${newCount} new order${newCount === 1 ? '' : 's'} waiting to be accepted.`);
+    } else {
+      toast.info('All caught up — no new orders waiting.');
+    }
+  };
+
   return (
     <AppShell
       tenant={tenant}
       title={TITLES[section] ?? 'Console'}
       backTo={section && section !== 'orders' ? `${base}/orders` : undefined}
-      bell={{ count: newCount, onClick: () => navigate(`${base}/orders`) }}
+      bell={{ count: newCount, onClick: handleBellClick }}
       profile={{ name: session.name, subtitle: ROLE_LABELS[session.role] }}
       nav={[
         { to: `${base}/orders`, icon: ClipboardList, label: 'Orders', badge: newCount > 0 },
