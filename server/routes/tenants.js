@@ -75,6 +75,7 @@ export async function getTenantBySlug(slug) {
       bankTransferEnabled: !!(bank && bank.account_number),
       cardEnabled: !!(t.paystack_secret_key || process.env.PAYSTACK_SECRET_KEY),
       requireDeliveryOtp: Boolean(t.require_delivery_otp),
+      waitForTransferBeforeRing: Boolean(t.wait_for_transfer_before_ring),
       paystackTransferEnabled: !!(t.paystack_transfer_enabled && (t.paystack_secret_key || process.env.PAYSTACK_SECRET_KEY)),
       zones: zones || [],
       categories: categories || [],
@@ -180,6 +181,7 @@ export async function getTenantAdmin(actor, { tenantId }) {
       categories,
       blockedPhones: blocked,
       requireDeliveryOtp: Boolean(t.require_delivery_otp),
+      waitForTransferBeforeRing: Boolean(t.wait_for_transfer_before_ring),
       paystackTransferEnabled: Boolean(t.paystack_transfer_enabled),
       instagram: t.instagram || null,
       tiktok: t.tiktok || null,
@@ -218,6 +220,7 @@ const TENANT_FIELD_VALIDATORS = {
   instagram: (v) => v == null || v === '' || (typeof v === 'string' && v.length <= 60) || 'Instagram handle or URL must be 60 characters or fewer.',
   tiktok: (v) => v == null || v === '' || (typeof v === 'string' && v.length <= 60) || 'TikTok handle or URL must be 60 characters or fewer.',
   requireDeliveryOtp: (v) => typeof v === 'boolean' || 'Invalid delivery PIN setting.',
+  waitForTransferBeforeRing: (v) => typeof v === 'boolean' || 'Invalid transfer bell setting.',
   paystackTransferEnabled: (v) => typeof v === 'boolean' || 'Invalid Paystack transfer setting.',
   story: (v) => v == null || v === '' || (typeof v === 'string' && v.length <= 1000) || 'Story must be 1,000 characters or fewer.',
   googleMapsUrl: (v) => v == null || v === '' || (typeof v === 'string' && (v.startsWith('https://') || v.startsWith('http://'))) || 'Enter a valid Google Maps link (https://...).',
@@ -266,7 +269,7 @@ export async function updateTenant(actor, { tenantId, patch }) {
       'brandColor', 'logo', 'heroImage', 'acceptingOrders', 'closedOn',
       'acceptWindowMin', 'deliveryFee', 'deliveryMode', 'vatRate', 'minOrder', 'etaDelivery',
       'etaPickup', 'codCap', 'instagram', 'tiktok', 'story', 'googleMapsUrl', 'customDomain',
-      'requireDeliveryOtp', 'paystackTransferEnabled',
+      'requireDeliveryOtp', 'waitForTransferBeforeRing', 'paystackTransferEnabled',
     ];
 
     const dbFieldMap = {
@@ -286,6 +289,7 @@ export async function updateTenant(actor, { tenantId, patch }) {
       etaPickup: 'eta_pickup',
       codCap: 'cod_cap',
       requireDeliveryOtp: 'require_delivery_otp',
+      waitForTransferBeforeRing: 'wait_for_transfer_before_ring',
       paystackTransferEnabled: 'paystack_transfer_enabled',
     };
 
@@ -298,7 +302,7 @@ export async function updateTenant(actor, { tenantId, patch }) {
           return fail('KYC_REQUIRED', 'Please complete your National Identity (NIN) verification before opening your storefront to accept orders.', 'acceptingOrders');
         }
         val = val ? 1 : 0;
-      } else if (k === 'requireDeliveryOtp' || k === 'paystackTransferEnabled') {
+      } else if (k === 'requireDeliveryOtp' || k === 'waitForTransferBeforeRing' || k === 'paystackTransferEnabled') {
         val = val ? 1 : 0;
       } else if (typeof val === 'string') {
         val = val.trim();

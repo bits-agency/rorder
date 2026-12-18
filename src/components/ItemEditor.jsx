@@ -176,7 +176,10 @@ export default function ItemEditor({ item, categories, onCreateCategory, onSave,
 
           <div style={{ display: 'grid', gap: 12 }}>
             <div className="row">
-              <div><b>Choices and extras</b><div className="tiny">For example: spice level (required) or add a side (optional).</div></div>
+              <div>
+                <b>Varieties, Proteins &amp; Add-ons</b>
+                <div className="tiny">Let customers pick combos that adjust the price (e.g. Base: Jollof ₦1,000 → add Beef +₦500, Chicken +₦1,500, Plantain +₦300).</div>
+              </div>
               <button type="button" className="btn btn-outline btn-sm" onClick={() => setDraft((d) => ({ ...d, modifierGroups: [...d.modifierGroups, { id: '', name: '', required: false, options: [{ name: '', price: '0' }] }] }))}>
                 <Plus size={14} /> Add group
               </button>

@@ -31,6 +31,7 @@ export default function Storefront() {
 
   const [category, setCategory] = useState('all');
   const [query, setQuery] = useState('');
+  const [visibleLimit, setVisibleLimit] = useState(12);
   const [activeItem, setActiveItem] = useState(null);
   const [showOrders, setShowOrders] = useState(false);
   const [needsOtp, setNeedsOtp] = useState(false);
@@ -391,7 +392,20 @@ export default function Storefront() {
               <h2 id="menu-h">{category === 'all' ? 'Full menu' : (categories.find((c) => c.id === category)?.name || 'Category')}</h2>
               <span className="tiny">{visible.length} items</span>
             </div>
-            {visible.length === 0 ? <div className="card empty"><b>Nothing matches your search.</b></div> : <DishGrid items={visible} onPick={setActiveItem} />}
+            {visible.length === 0 ? (
+              <div className="card empty"><b>Nothing matches your search.</b></div>
+            ) : (
+              <>
+                <DishGrid items={visible.slice(0, visibleLimit)} onPick={setActiveItem} />
+                {visible.length > visibleLimit && (
+                  <div style={{ display: 'flex', justifyContent: 'center', marginTop: 14 }}>
+                    <button type="button" className="btn btn-outline" onClick={() => setVisibleLimit((n) => n + 12)}>
+                      Show more dishes ({visible.length - visibleLimit} remaining)
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
           </section>
         </>
       )}

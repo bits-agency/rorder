@@ -457,6 +457,7 @@ export function createAppServer() {
         else if (action === 'getOrdersByTokens') result = handlers.getOrdersByTokens(args.tokens);
         else if (action === 'lookupOrder') result = handlers.lookupOrder({ ...args, clientIp });
         else if (action === 'cancelByCustomer') result = handlers.cancelByCustomer(args.token);
+        else if (action === 'confirmDeliveryByCustomer') result = handlers.confirmDeliveryByCustomer(args.token);
         else if (action === 'markTransferSent') result = handlers.markTransferSent(args);
         else if (action === 'initializePayment') result = handlers.initializePayment(args);
         else if (action === 'verifyPayment') result = handlers.verifyPayment(args);

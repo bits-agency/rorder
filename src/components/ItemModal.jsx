@@ -29,9 +29,15 @@ export default function ItemModal({ item, onClose, onAdd }) {
           <h2>{item.name}</h2>
           <p className="muted" style={{ marginTop: 6, fontSize: '0.9rem' }}>{item.description}</p>
           <div className="row-wrap" style={{ marginTop: 10 }}>
+            <span className="chip chip-ok">Base price: {formatNaira(item.price)}</span>
             <span className="chip">{item.prepTime}</span>
             {item.tags.map((t) => <span key={t} className="chip chip-brand">{t}</span>)}
           </div>
+          {unit > item.price && (
+            <p className="tiny" style={{ marginTop: 8, color: 'var(--brand-strong)', fontWeight: 600 }}>
+              Base {formatNaira(item.price)} + extras {formatNaira(unit - item.price)} = {formatNaira(unit)} each
+            </p>
+          )}
         </div>
 
         {item.modifierGroups.map((g) => (

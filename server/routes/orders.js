@@ -173,7 +173,9 @@ export async function placeOrder({ tenantId, draft, idempotencyKey = null, clien
     const paymentNote = draft?.paymentNote ? String(draft.paymentNote).slice(0, 120) : null;
     const orderNote = String(draft?.note ?? resolvedItems.map((l) => l.note).filter(Boolean).join('; ')).slice(0, 300);
 
-    const initialStatus = paymentMethod === 'card' ? 'awaiting_payment' : 'placed';
+    const initialStatus = (paymentMethod === 'card' || (paymentMethod === 'transfer' && tenant.wait_for_transfer_before_ring))
+      ? 'awaiting_payment'
+      : 'placed';
 
     await db.prepare(`
       INSERT INTO orders (
@@ -308,17 +310,58 @@ export async function markTransferSent({ token, note }) {
 
     const now = Date.now();
     const paymentNote = note ? String(note).slice(0, 120) : o.payment_note;
-    const res = await db.prepare("UPDATE orders SET payment_status = 'awaiting_confirmation', payment_note = ? WHERE id = ? AND payment_status = 'unpaid'").run(paymentNote, o.id);
+    const promoted = o.status === 'awaiting_payment';
+    const nextStatus = promoted ? 'placed' : o.status;
+    const res = await db.prepare(
+      "UPDATE orders SET payment_status = 'awaiting_confirmation', payment_note = ?, status = ?, created_at = ? WHERE id = ? AND payment_status = 'unpaid'"
+    ).run(paymentNote, nextStatus, promoted ? now : o.created_at, o.id);
     if (!res.changes) {
       return fail('CONFLICT', 'Payment is already resolved.');
+    }
+    if (promoted) {
+      await db.prepare(`
+        INSERT INTO order_events (order_id, kind, status, note, by, at)
+        VALUES (?, 'status', 'placed', 'Order placed', 'customer', ?)
+      `).run(o.id, now);
     }
     await db.prepare(`
       INSERT INTO order_events (order_id, kind, status, note, by, at)
       VALUES (?, 'event', ?, 'Customer says the transfer was sent', 'customer', ?)
-    `).run(o.id, o.status, now);
+    `).run(o.id, nextStatus, now);
 
     realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
     realtime.publish(`order:${token}`, { event: 'order.changed', orderId: o.id, token });
+    return ok();
+  });
+}
+
+export async function confirmDeliveryByCustomer(token) {
+  return withTransaction(async () => {
+    const o = await db.prepare('SELECT * FROM orders WHERE token = ?').get(token);
+    if (!o) return fail('NOT_FOUND', 'Order not found.');
+    if (o.status !== 'out_for_delivery') {
+      return fail('CONFLICT', 'This order is not currently out for delivery.');
+    }
+
+    const now = Date.now();
+    const res = await db.prepare("UPDATE orders SET status = 'delivered' WHERE id = ? AND status = 'out_for_delivery'").run(o.id);
+    if (!res.changes) return fail('CONFLICT', 'This order is already closed.');
+
+    await db.prepare("UPDATE deliveries SET status = 'delivered' WHERE order_id = ?").run(o.id);
+    if (o.payment_method === 'cash') {
+      await db.prepare("UPDATE orders SET payment_status = 'paid' WHERE id = ?").run(o.id);
+    }
+    await db.prepare(`
+      INSERT INTO order_events (order_id, kind, status, note, by, at)
+      VALUES (?, 'status', 'delivered', 'Confirmed delivered by customer', 'customer', ?)
+    `).run(o.id, now);
+
+    const delivery = await db.prepare('SELECT token FROM deliveries WHERE order_id = ?').get(o.id);
+    realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
+    realtime.publish(`order:${token}`, { event: 'order.changed', orderId: o.id, token });
+    if (delivery?.token) {
+      realtime.publish(`delivery:${delivery.token}`, { event: 'delivery.changed', orderId: o.id, token: delivery.token });
+    }
     return ok();
   });
 }

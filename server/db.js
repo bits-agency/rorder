@@ -516,6 +516,13 @@ const MIGRATIONS = [
           AND customer_name != 'Anonymized Customer';
     `,
   },
+  {
+    id: 3,
+    name: 'tenant_wait_for_transfer',
+    sql: `
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS wait_for_transfer_before_ring INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
 let initPromise = null;

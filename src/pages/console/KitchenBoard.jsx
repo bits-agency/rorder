@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
-import { Bell, BellOff, Bike, Copy, MapPin, Maximize2, MessageCircle, Pause, Phone, Play, Search, Sun, Volume2, WifiOff } from 'lucide-react';
+import { Bell, BellOff, Bike, Copy, Download, ExternalLink, MapPin, Maximize2, MessageCircle, Pause, Phone, Play, Search, Share2, Sun, Volume2, WifiOff } from 'lucide-react';
 import GoLive from './GoLive';
 import Modal from '../../components/Modal';
 import OrderDetail from '../../components/OrderDetail';
@@ -31,8 +31,25 @@ export default function KitchenBoard() {
   const [query, setQuery] = useState('');
   const [volume, setVolume] = useState(() => Math.round(sounds.getVolume() * 100));
   const [keepAwake, setKeepAwake] = useState(false);
+  const [copiedStore, setCopiedStore] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState(null);
+  const [showIosGuide, setShowIosGuide] = useState(false);
+  const [installDismissed, setInstallDismissed] = useState(() => {
+    try { return localStorage.getItem('rorder.installDismissed') === '1'; } catch { return false; }
+  });
+  const isStandalone = typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || window.navigator?.standalone === true);
+  const isIos = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent);
   const wakeLockRef = useRef(null);
   const [reasonFor, setReasonFor] = useState(null); // { order, action }
+
+  useEffect(() => {
+    const onPrompt = (e) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -77,6 +94,83 @@ export default function KitchenBoard() {
 
       {isManager && <GoLive tenant={tenant} />}
 
+      {isManager && (
+        <section className="card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <div style={{ minWidth: 0 }}>
+            <span className="tiny muted" style={{ display: 'block' }}>Your live ordering link</span>
+            <a
+              href={`/${tenant.slug}`}
+              target="_blank"
+              rel="noreferrer"
+              style={{ fontWeight: 700, color: 'var(--brand-strong)', fontSize: '0.92rem', wordBreak: 'break-all', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+            >
+              {`${typeof window !== 'undefined' ? window.location.origin : 'https://roder.com.ng'}/${tenant.slug}`} <ExternalLink size={13} />
+            </a>
+          </div>
+          <div className="row-wrap" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-light btn-sm"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(`${window.location.origin}/${tenant.slug}`);
+                  setCopiedStore(true);
+                  setTimeout(() => setCopiedStore(false), 2000);
+                } catch {}
+              }}
+            >
+              <Copy size={14} /> {copiedStore ? 'Link copied!' : 'Copy link'}
+            </button>
+            <a
+              className="btn btn-primary btn-sm"
+              target="_blank"
+              rel="noreferrer"
+              href={`https://wa.me/?text=${encodeURIComponent(`Hungry? Order directly from *${tenant.name}* online — view our full menu & prices here:\n${typeof window !== 'undefined' ? window.location.origin : 'https://roder.com.ng'}/${tenant.slug}`)}`}
+            >
+              <Share2 size={14} /> Share on WhatsApp
+            </a>
+          </div>
+        </section>
+      )}
+
+      {!isStandalone && !installDismissed && (installPrompt || isIos) && (
+        <div className="banner banner-ok" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <span style={{ fontSize: '0.86rem' }}>
+            <b>Install Roder on this phone</b> for faster access from your home screen.
+            {showIosGuide && ' Open in Safari → tap the Share button (↑) at the bottom → tap “Add to Home Screen”.'}
+          </span>
+          <div className="row-wrap" style={{ gap: 8 }}>
+            {installPrompt ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={async () => {
+                  installPrompt.prompt();
+                  await installPrompt.userChoice;
+                  setInstallPrompt(null);
+                }}
+              >
+                <Download size={14} /> Install App
+              </button>
+            ) : (
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowIosGuide((v) => !v)}>
+                <Download size={14} /> {showIosGuide ? 'Hide steps' : 'How to install on iPhone'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="link-btn tiny"
+              onClick={() => {
+                setInstallDismissed(true);
+                try { localStorage.setItem('rorder.installDismissed', '1'); } catch {}
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="board-bar">
         <Link to={`/staff/${tenant.slug}/kds`} className="btn btn-outline" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <Maximize2 size={15} /> KDS Screen
@@ -111,9 +205,12 @@ export default function KitchenBoard() {
             <Sun size={14} /> {keepAwake ? 'Screen awake' : 'Keep awake'}
           </button>
         )}
-        <span className={`chip ${status.open ? 'chip-ok' : 'chip-bad'}`} role="status">
+        <span className={`chip ${status.open ? 'chip-ok' : 'chip-bad'}`} role="status" title={status.message || ''}>
           {status.open ? 'Taking orders' : status.reason === 'paused' ? 'Paused' : status.reason === 'suspended' ? 'Suspended' : 'Closed'}
         </span>
+        {!status.open && status.message && (
+          <span className="tiny muted">{status.message}</span>
+        )}
         {isManager && tenant.status === 'active' && (
           <button className="btn btn-outline btn-sm" disabled={pausing} onClick={() => updateTenant({ tenantId: tenant.id, patch: { acceptingOrders: !tenant.acceptingOrders } })}>
             {tenant.acceptingOrders ? <><Pause size={14} /> Pause orders</> : <><Play size={14} /> Resume orders</>}
@@ -298,9 +395,17 @@ function OrderCard({ order, tenant, role, now, onAction, onReason, onResolveTran
           {order.delivery.flag === 'unreachable' && <span className="chip chip-bad">Rider could not reach customer</span>}
           <div className="row-wrap" style={{ marginTop: 6 }}>
             {order.delivery.riderPhone ? (
-              <a className="btn btn-outline btn-sm" target="_blank" rel="noreferrer" href={`https://wa.me/${waNumber(order.delivery.riderPhone)}?text=${encodeURIComponent(riderMessage)}`}>
-                <MessageCircle size={14} /> Send to rider
-              </a>
+              <>
+                <a className="btn btn-outline btn-sm" target="_blank" rel="noreferrer" href={`https://wa.me/${waNumber(order.delivery.riderPhone)}?text=${encodeURIComponent(riderMessage)}`}>
+                  <MessageCircle size={14} /> Send to rider
+                </a>
+                <a
+                  className="btn btn-light btn-sm"
+                  href={`sms:${order.delivery.riderPhone.replace(/\s/g, '')}?body=${encodeURIComponent(`Delivery ${order.id} from ${tenant.name}: ${order.customer.name} (${order.customer.phone}) at ${order.address}${order.landmark ? ` (${order.landmark})` : ''}. ${owesCash ? `Collect ${formatNaira(order.total)} cash.` : 'Already paid.'}`)}`}
+                >
+                  <Phone size={14} /> Send SMS
+                </a>
+              </>
             ) : (
               <a className="btn btn-outline btn-sm" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(riderMessage)}`}>
                 <MessageCircle size={14} /> WhatsApp link

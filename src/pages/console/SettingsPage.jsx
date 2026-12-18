@@ -462,6 +462,7 @@ function PaymentsTab({ tenant }) {
     bankName: tenant.bank.bankName, accountName: tenant.bank.accountName, accountNumber: tenant.bank.accountNumber,
     vatPct: String(+(tenant.vatRate * 100).toFixed(2)), codCap: String(tenant.codCap), blocked: tenant.blockedPhones.join('\n'),
     requireDeliveryOtp: Boolean(tenant.requireDeliveryOtp),
+    waitForTransferBeforeRing: Boolean(tenant.waitForTransferBeforeRing),
     paystackTransferEnabled: Boolean(tenant.paystackTransferEnabled),
   });
   const set = (k) => (e) => setD((x) => ({ ...x, [k]: e.target.value }));
@@ -474,6 +475,7 @@ function PaymentsTab({ tenant }) {
       codCap: d.codCap === '' ? NaN : Number(d.codCap),
       blockedPhones: d.blocked.split('\n').map((l) => l.trim()).filter(Boolean),
       requireDeliveryOtp: d.requireDeliveryOtp,
+      waitForTransferBeforeRing: d.waitForTransferBeforeRing,
       paystackTransferEnabled: d.paystackTransferEnabled,
     });
   };
@@ -534,6 +536,18 @@ function PaymentsTab({ tenant }) {
           <span>
             <b>Require 4-digit customer delivery PIN</b>
             <span className="tiny muted" style={{ display: 'block' }}>Riders must enter the 4-digit PIN shown on the customer’s live tracker before marking an order delivered.</span>
+          </span>
+        </label>
+        <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', fontSize: '0.9rem' }}>
+          <input
+            type="checkbox"
+            checked={d.waitForTransferBeforeRing}
+            onChange={(e) => setD((x) => ({ ...x, waitForTransferBeforeRing: e.target.checked }))}
+            style={{ marginTop: 3 }}
+          />
+          <span>
+            <b>Wait for bank transfer notice before ringing kitchen bell</b>
+            <span className="tiny muted" style={{ display: 'block' }}>Bank transfer orders stay silent until the customer taps “I have sent the transfer”, so the kitchen never starts packing unpaid orders.</span>
           </span>
         </label>
         <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', fontSize: '0.9rem' }}>

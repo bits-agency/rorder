@@ -47,6 +47,7 @@ export {
 
 export {
   cancelByCustomer,
+  confirmDeliveryByCustomer,
   expireStaleOrders,
   getOrderByToken,
   getOrdersByTokens,

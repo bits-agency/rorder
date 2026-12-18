@@ -7,7 +7,7 @@ import { Skeleton } from '../components/PageLoader';
 import { ErrorState } from '../components/QueryState';
 import { subscribeRealtimeChannel } from '../api/db';
 import { useMutation, useQuery } from '../api/react';
-import { formatNaira } from '../utils/pricing';
+import { formatNaira, waNumber } from '../utils/pricing';
 import { formatTime, PAYMENT_METHOD_LABELS, STATUS_LABELS, statusFlow } from '../utils/orders';
 import { useDocumentMeta, useNoIndex } from '../utils/hooks';
 
@@ -36,6 +36,7 @@ export default function Tracker() {
   const query = useQuery('getOrderByToken', { token });
   const menu = useQuery('getMenu', { tenantId: tenant.id });
   const [cancel, { pending: cancelling }] = useMutation('cancelByCustomer');
+  const [confirmDelivery, { pending: confirmingDelivery }] = useMutation('confirmDeliveryByCustomer', { silent: true });
   const [sendTransfer, { pending: sending }] = useMutation('markTransferSent');
   const [initPayment, { pending: initPaying }] = useMutation('initializePayment', { silent: true });
   const [verifyPayment, { pending: verifyingPay }] = useMutation('verifyPayment', { silent: true });
@@ -96,6 +97,23 @@ export default function Tracker() {
   const waText = encodeURIComponent(`Hello ${tenant.name}, I'm checking on order ${order.id}.`);
   const lastNote = order.history.at(-1)?.note;
   const needsTransfer = order.payment.method === 'transfer' && order.payment.status === 'unpaid' && !ended && !complete;
+
+  const askConfirmReceived = async () => {
+    const yes = await confirm({
+      title: 'Confirm you received your order?',
+      body: 'Only confirm once the rider has handed your food to you.',
+      confirmLabel: 'Yes, I received it',
+      cancelLabel: 'Not yet',
+    });
+    if (!yes) return;
+    const result = await confirmDelivery({ token });
+    if (result.ok) {
+      toast.success('Thanks for confirming! Enjoy your meal.');
+      query.refetch();
+    } else {
+      setError(result.error || 'Could not confirm delivery.');
+    }
+  };
 
   const askCancel = async () => {
     const yes = await confirm({ title: 'Cancel this order?', body: 'The restaurant has not started it yet, so there is no charge.', confirmLabel: 'Cancel order', cancelLabel: 'Keep order', danger: true });
@@ -336,6 +354,11 @@ export default function Tracker() {
         <div className="row-wrap" style={{ marginTop: 8 }}>
           {(order.status === 'awaiting_payment' || order.status === 'placed') && (
             <button className="btn btn-danger btn-sm" disabled={cancelling} onClick={askCancel}><XCircle size={14} /> {cancelling ? 'Cancelling…' : 'Cancel order'}</button>
+          )}
+          {order.status === 'out_for_delivery' && (
+            <button className="btn btn-primary btn-sm" disabled={confirmingDelivery} onClick={askConfirmReceived}>
+              <CircleCheck size={14} /> {confirmingDelivery ? 'Confirming…' : 'I received my order'}
+            </button>
           )}
           {(ended || complete) && (
             <button className="btn btn-primary btn-sm" onClick={orderAgain}><RotateCcw size={14} /> Order again</button>
