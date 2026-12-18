@@ -489,7 +489,7 @@ export default function Storefront() {
             </div>
           </div>
         )}
-        <p className="tiny" style={{ marginTop: 12 }}><Link to="/privacy">Privacy notice</Link> · <Link to="/terms">Terms</Link> · <Link to={`${base}/staff`}>Staff sign in</Link> · Powered by roder</p>
+        <p className="tiny" style={{ marginTop: 12 }}><Link to="/privacy">Privacy notice</Link> · <Link to="/terms">Terms</Link> · Powered by roder</p>
       </section>
 
       {cartCount > 0 && (

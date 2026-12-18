@@ -58,7 +58,13 @@ export default function ItemEditor({ item, categories, onCreateCategory, onSave,
     const result = await onSave({
       ...draft,
       price: draft.price === '' ? NaN : Number(draft.price),
-      modifierGroups: draft.modifierGroups.map((g) => ({ ...g, options: g.options.map((o) => ({ ...o, price: o.price === '' ? NaN : Number(o.price) })) })),
+      modifierGroups: draft.modifierGroups.map((g) => ({
+        ...g,
+        options: g.options.map((o) => ({
+          ...o,
+          price: o.price === '' || o.price == null ? 0 : Number(o.price),
+        })),
+      })),
     });
     setSaving(false);
     if (!result.ok) setErrors({ [result.field ?? 'form']: result.error });
@@ -178,31 +184,63 @@ export default function ItemEditor({ item, categories, onCreateCategory, onSave,
             <div className="row">
               <div>
                 <b>Varieties, Proteins &amp; Add-ons</b>
-                <div className="tiny">Let customers pick combos that adjust the price (e.g. Base: Jollof ₦1,000 → add Beef +₦500, Chicken +₦1,500, Plantain +₦300).</div>
+                <div className="tiny">Let customers pick combos that add to the item price (e.g. Base: Jollof ₦1,000 → Beef +₦500 = ₦1,500, Chicken +₦1,500 = ₦2,500).</div>
               </div>
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => setDraft((d) => ({ ...d, modifierGroups: [...d.modifierGroups, { id: '', name: '', required: false, options: [{ name: '', price: '0' }] }] }))}>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setDraft((d) => ({ ...d, modifierGroups: [...d.modifierGroups, { id: '', name: '', required: false, options: [{ name: '', price: '' }] }] }))}>
                 <Plus size={14} /> Add group
               </button>
             </div>
-            {draft.modifierGroups.map((g, gi) => (
-              <div key={gi} className="card card-cream" style={{ boxShadow: 'none', padding: 14, display: 'grid', gap: 10 }}>
-                <div className="row-wrap" style={{ gap: 8 }}>
-                  <input className="input" style={{ flex: '1 1 160px', minWidth: 0 }} aria-label="Group name" placeholder="Group name, e.g. Pick a protein" value={g.name} onChange={(e) => updateGroup(gi, { name: e.target.value })} />
-                  <label className="row-wrap" style={{ flexWrap: 'nowrap', whiteSpace: 'nowrap', fontSize: '0.8rem' }}>
-                    <input type="checkbox" checked={g.required} onChange={(e) => updateGroup(gi, { required: e.target.checked })} /> Required
-                  </label>
-                  <button type="button" className="icon-btn" aria-label="Remove group" onClick={() => setDraft((d) => ({ ...d, modifierGroups: d.modifierGroups.filter((_, i) => i !== gi) }))}><Trash2 size={16} /></button>
-                </div>
-                {g.options.map((o, oi) => (
-                  <div key={oi} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <input className="input" style={{ flex: 1, minWidth: 0 }} aria-label="Choice name" placeholder="Choice" value={o.name} onChange={(e) => updateOption(gi, oi, { name: e.target.value })} />
-                    <input className="input" style={{ width: 88, flex: 'none' }} type="number" min="0" step="1" aria-label="Extra price" placeholder="+₦" value={o.price} onChange={(e) => updateOption(gi, oi, { price: e.target.value })} />
-                    <button type="button" className="icon-btn" aria-label="Remove choice" onClick={() => updateGroup(gi, { options: g.options.filter((_, i) => i !== oi) })}><X size={16} /></button>
+            {draft.modifierGroups.map((g, gi) => {
+              const basePrice = Number(draft.price) || 0;
+              return (
+                <div key={gi} className="card card-cream" style={{ boxShadow: 'none', padding: 14, display: 'grid', gap: 10 }}>
+                  <div className="row-wrap" style={{ gap: 8 }}>
+                    <input className="input" style={{ flex: '1 1 160px', minWidth: 0 }} aria-label="Group name" placeholder="Group name, e.g. Pick a protein" value={g.name} onChange={(e) => updateGroup(gi, { name: e.target.value })} />
+                    <label className="row-wrap" style={{ flexWrap: 'nowrap', whiteSpace: 'nowrap', fontSize: '0.8rem' }} title="Checked: customer must pick 1 option. Unchecked: customer can add multiple extras.">
+                      <input type="checkbox" checked={g.required} onChange={(e) => updateGroup(gi, { required: e.target.checked })} /> {g.required ? 'Required (pick 1)' : 'Optional (pick any)'}
+                    </label>
+                    <button type="button" className="icon-btn" aria-label="Remove group" onClick={() => setDraft((d) => ({ ...d, modifierGroups: d.modifierGroups.filter((_, i) => i !== gi) }))}><Trash2 size={16} /></button>
                   </div>
-                ))}
-                <button type="button" className="btn btn-light btn-sm" style={{ justifySelf: 'start' }} onClick={() => updateGroup(gi, { options: [...g.options, { name: '', price: '0' }] })}><Plus size={14} /> Add choice</button>
-              </div>
-            ))}
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '0.75rem', color: 'var(--ink-soft)', fontWeight: 600, paddingInline: 2 }}>
+                    <span style={{ flex: 1 }}>Option / Variety name</span>
+                    <span style={{ width: 122, flex: 'none' }}>Extra price (+₦)</span>
+                    <span style={{ width: 32, flex: 'none' }} />
+                  </div>
+                  {g.options.map((o, oi) => {
+                    const extra = Number(o.price) || 0;
+                    return (
+                      <div key={oi} style={{ display: 'grid', gap: 4 }}>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                          <input className="input" style={{ flex: 1, minWidth: 0 }} aria-label="Choice name" placeholder="e.g. Beef, Chicken, Plantain" value={o.name} onChange={(e) => updateOption(gi, oi, { name: e.target.value })} />
+                          <div style={{ position: 'relative', width: 122, flex: 'none' }}>
+                            <span aria-hidden="true" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', fontSize: '0.85rem', fontWeight: 700, color: 'var(--brand-strong)', pointerEvents: 'none' }}>+₦</span>
+                            <input
+                              className="input"
+                              style={{ width: '100%', paddingLeft: 32 }}
+                              type="number"
+                              min="0"
+                              step="1"
+                              inputMode="numeric"
+                              aria-label="Extra price in Naira"
+                              placeholder="0"
+                              value={o.price}
+                              onChange={(e) => updateOption(gi, oi, { price: e.target.value })}
+                            />
+                          </div>
+                          <button type="button" className="icon-btn" aria-label="Remove choice" onClick={() => updateGroup(gi, { options: g.options.filter((_, i) => i !== oi) })}><X size={16} /></button>
+                        </div>
+                        {basePrice > 0 && extra > 0 && (
+                          <div className="tiny" style={{ color: 'var(--brand-strong)', paddingLeft: 4 }}>
+                            Customer pays ₦{(basePrice + extra).toLocaleString('en-NG')} (₦{basePrice.toLocaleString('en-NG')} base + ₦{extra.toLocaleString('en-NG')})
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <button type="button" className="btn btn-light btn-sm" style={{ justifySelf: 'start' }} onClick={() => updateGroup(gi, { options: [...g.options, { name: '', price: '' }] })}><Plus size={14} /> Add choice</button>
+                </div>
+              );
+            })}
             {fieldError('modifierGroups')}
           </div>
 
