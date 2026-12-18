@@ -4,7 +4,11 @@ import { ACCOUNTS, expect, addDish, fillCustomer, signIn, test } from './helpers
 // Every screen must pass WCAG 2.1 A and AA automated checks. (Automated checks find roughly a third of
 // accessibility problems; keyboard and screen-reader behaviour is covered in keyboard.spec.js.)
 async function expectAccessible(page, label) {
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+  await page.evaluate(() => Promise.all(
+    document.getAnimations()
+      .filter((a) => a.effect?.getComputedTiming?.().iterations !== Infinity)
+      .map((a) => a.finished.catch(() => {}))
+  ));
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   const summary = results.violations.map((v) => `${v.id} (${v.impact}): ${v.help}\n    ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join('\n    ')}`);
   expect(summary, `${label} has accessibility violations:\n${summary.join('\n')}`).toEqual([]);

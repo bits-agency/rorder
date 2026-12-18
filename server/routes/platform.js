@@ -71,7 +71,9 @@ export async function listLeads(actor) {
   return ok({ leads });
 }
 
-export async function submitLead({ name, restaurant, phone, city }) {
+export async function submitLead({ name, restaurant, phone, city, clientIp = 'global' }) {
+  const ipRl = await hitRateLimit('lead_ip', clientIp, 5, 60 * 60 * 1000);
+  if (ipRl.limited) return fail('RATE_LIMITED', 'Too many requests. Please try again later.');
   if (!isTenantStr(name, 2, 80)) return fail('VALIDATION', 'Enter your name.', 'name');
   if (!isTenantStr(restaurant, 2, 80)) return fail('VALIDATION', 'Enter your restaurant’s name.', 'restaurant');
   if (!PHONE_PATTERN.test(String(phone ?? '').trim())) return fail('VALIDATION', 'Enter a valid WhatsApp number.', 'phone');

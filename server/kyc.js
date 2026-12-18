@@ -78,6 +78,7 @@ export async function verifyOwnerNin({ nin, ownerName, dateOfBirth, cacNumber, t
   if (provider === 'dojah' && apiKey) {
     try {
       const res = await fetch(`https://api.dojah.io/api/v1/kyc/nin?nin=${cleanNin}`, {
+        signal: AbortSignal.timeout(10000),
         headers: {
           'Authorization': apiKey,
           'AppId': process.env.KYC_APP_ID || '',

@@ -21,8 +21,9 @@ export default function RestaurantStaffLogin() {
   const [demoStaff, setDemoStaff] = useState([]);
 
   useEffect(() => {
-    if (!DEMO_MODE) return;
-    import('../data/tenants').then((m) => setDemoStaff(m.DEMO_STAFF || [])).catch(() => {});
+    if (import.meta.env.VITE_DEMO_MODE === 'true') {
+      import('../data/tenants').then((m) => setDemoStaff(m.DEMO_STAFF || [])).catch(() => {});
+    }
   }, []);
 
   useDocumentMeta(`${tenant.name} Staff Portal · roder`, tenant.brandColor, tenant.logo);

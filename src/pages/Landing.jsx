@@ -132,7 +132,6 @@ export default function Landing() {
               <div className="mk-phone">
                 <img src={trackerPhone} width="585" height="1170" alt="A customer's phone showing live order tracking" />
               </div>
-              <p className="mk-caption">Screens shown with demo data.</p>
             </div>
           </div>
         </section>
@@ -198,7 +197,6 @@ export default function Landing() {
               <div>
                 <div className="mk-browser"><div className="mk-browser-bar" aria-hidden="true"><i /><i /><i /></div>
                   <img src={boardImg} width="1440" height="900" loading="lazy" alt="Kitchen board with order cards in four columns" /></div>
-                <p className="mk-caption">Demo data.</p>
               </div>
             </div>
 
@@ -206,7 +204,6 @@ export default function Landing() {
               <div>
                 <div className="mk-browser"><div className="mk-browser-bar" aria-hidden="true"><i /><i /><i /></div>
                   <img src={storefrontImg} width="1440" height="900" loading="lazy" alt="A restaurant's ordering page with menu categories and a cart" /></div>
-                <p className="mk-caption">Demo data.</p>
               </div>
               <div className="mk-show-text">
                 <span className="mk-eyebrow">Your customers</span>
@@ -239,7 +236,6 @@ export default function Landing() {
               <div>
                 <div className="mk-browser"><div className="mk-browser-bar" aria-hidden="true"><i /><i /><i /></div>
                   <img src={menuImg} width="1440" height="900" loading="lazy" alt="Menu manager with prices and stock toggles" /></div>
-                <p className="mk-caption">Demo data.</p>
               </div>
               <div className="mk-show-text">
                 <span className="mk-eyebrow">Your menu</span>

@@ -9,11 +9,11 @@ import { formatNaira } from '../utils/pricing';
 import { themeStyle } from '../utils/color';
 import { useDocumentMeta } from '../utils/hooks';
 
-// Curated Showcase of demo restaurants on the platform.
+// Public directory of active partner restaurants on roder.
 export default function Marketplace() {
   const query = useQuery('listPublicTenants');
   const [search, setSearch] = useState('');
-  useDocumentMeta('Featured Restaurant Showcase · roder by BAMIETECH');
+  useDocumentMeta('Partner Restaurants · roder by BAMIETECH');
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -23,8 +23,8 @@ export default function Marketplace() {
 
   return (
     <AppShell
-      title="Featured Restaurants"
-      search={{ value: search, onChange: setSearch, placeholder: 'Search showcase restaurants…' }}
+      title="Partner Restaurants"
+      search={{ value: search, onChange: setSearch, placeholder: 'Search restaurants…' }}
       nav={[
         { to: '/', icon: Home, label: 'roder home', end: true },
         { to: '/pricing', icon: LayoutGrid, label: 'Pricing & Plans' },
@@ -34,10 +34,10 @@ export default function Marketplace() {
       <section>
         <div className="section-head">
           <div>
-            <h2>Featured Restaurant Showcase</h2>
-            <p className="tiny muted">See how Nigerian restaurants use roder to power online ordering with zero commissions.</p>
+            <h2>Partner Restaurants</h2>
+            <p className="tiny muted">Order directly from Nigerian restaurants on roder with zero platform commissions.</p>
           </div>
-          <span className="tiny">{visible.length} showcase spots</span>
+          <span className="tiny">{visible.length} restaurant{visible.length === 1 ? '' : 's'}</span>
         </div>
 
         {query.loading ? (

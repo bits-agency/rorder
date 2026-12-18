@@ -49,6 +49,7 @@ export async function uploadImage(dataUriOrBuffer, { folder = 'rorder', publicId
 
       const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
         method: 'POST',
+        signal: AbortSignal.timeout(15000),
         body: formData,
       });
 

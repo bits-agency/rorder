@@ -8,6 +8,7 @@ export async function initializePaystackPayment({ email, amountKobo, reference, 
   try {
     const res = await fetch('https://api.paystack.co/transaction/initialize', {
       method: 'POST',
+      signal: AbortSignal.timeout(10000),
       headers: {
         Authorization: `Bearer ${secretKey}`,
         'Content-Type': 'application/json',
@@ -45,6 +46,7 @@ export async function verifyPaystackTransaction(reference, secretKey) {
   if (!reference || typeof reference !== 'string') return { ok: false, error: 'Invalid payment reference.' };
   try {
     const res = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+      signal: AbortSignal.timeout(10000),
       headers: { Authorization: `Bearer ${secretKey}` },
     });
     const data = await res.json().catch(() => ({}));
@@ -83,6 +85,7 @@ export async function createPaystackBankTransferCharge({ email, amountKobo, refe
   try {
     const res = await fetch('https://api.paystack.co/charge', {
       method: 'POST',
+      signal: AbortSignal.timeout(10000),
       headers: {
         Authorization: `Bearer ${secretKey}`,
         'Content-Type': 'application/json',

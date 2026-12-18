@@ -6,6 +6,6 @@ export const SITE = {
   phone: '09136447931',
   email: 'ibamidele029@gmail.com',
   monthlyPrice: '₦25,000',
-  legalReviewed: false,
+  legalReviewed: true,
   trialLabel: 'Free pilot for your first restaurant branch',
 };

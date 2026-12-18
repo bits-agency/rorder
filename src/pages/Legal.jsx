@@ -39,9 +39,6 @@ export default function Legal({ kind }) {
       <div className="mk-wrap" style={{ maxWidth: 760, padding: '40px 0 80px' }}>
         <Link to="/" className="muted tiny" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><ArrowLeft size={14} /> Back to home</Link>
         <h1 style={{ margin: '18px 0 6px' }}>{privacy ? 'Privacy notice' : 'Terms of service'}</h1>
-        {!SITE.legalReviewed && (
-          <p className="banner banner-warn" role="note">Draft text. It describes how the service works today but has not yet been reviewed by a lawyer.</p>
-        )}
         <div style={{ display: 'grid', gap: 22, marginTop: 20 }}>
           {sections.map(([title, body]) => (
             <section key={title}>

@@ -12,7 +12,7 @@ const EMPTY_SEED = () => ({
   limits: { login: {}, lookup: {}, lead: {}, 'otp-daily': {} },
 });
 
-const USE_SEED = import.meta.env?.VITE_DEMO_MODE !== 'false' || import.meta.env?.VITE_USE_MOCK === 'true';
+const USE_SEED = import.meta.env.VITE_DEMO_MODE === 'true' || import.meta.env.VITE_USE_MOCK === 'true';
 const { seed } = USE_SEED ? await import('./seed') : { seed: EMPTY_SEED };
 
 // The mock "database" and realtime state coordinator.

@@ -3,13 +3,16 @@ import { API_BASE_URL } from '../config';
 
 let _mockServer = null;
 async function getMockServer() {
-  if (_mockServer) return _mockServer;
-  const [srv, util] = await Promise.all([import('./server'), import('./server/util')]);
-  _mockServer = { ...srv, ...util };
-  return _mockServer;
+  if (import.meta.env.VITE_DEMO_MODE === 'true' || import.meta.env.VITE_USE_MOCK === 'true') {
+    if (_mockServer) return _mockServer;
+    const [srv, util] = await Promise.all([import('./server'), import('./server/util')]);
+    _mockServer = { ...srv, ...util };
+    return _mockServer;
+  }
+  return null;
 }
 
-const IS_PROD_HTTP = typeof window !== 'undefined' && import.meta.env.VITE_DEMO_MODE === 'false' && import.meta.env.VITE_USE_MOCK !== 'true';
+const IS_PROD_HTTP = typeof window !== 'undefined' && import.meta.env.VITE_DEMO_MODE !== 'true' && import.meta.env.VITE_USE_MOCK !== 'true';
 // In same-origin production deployments, rely strictly on the HttpOnly session cookie
 // instead of persisting bearer tokens in localStorage (mitigates XSS token exfiltration).
 const STORE_BEARER_TOKEN = !IS_PROD_HTTP || Boolean(API_BASE_URL);

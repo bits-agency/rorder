@@ -24,8 +24,9 @@ export default function StaffLogin() {
   useNoIndex();
 
   useEffect(() => {
-    if (!DEMO_MODE) return;
-    import('../data/tenants').then((m) => setDemoStaff(m.DEMO_STAFF || [])).catch(() => {});
+    if (import.meta.env.VITE_DEMO_MODE === 'true') {
+      import('../data/tenants').then((m) => setDemoStaff(m.DEMO_STAFF || [])).catch(() => {});
+    }
   }, []);
 
   const target = (s) => (location.state?.from && !isPlatformStaff(s.role) && s.role !== 'platform_admin' ? location.state.from : home(s));
