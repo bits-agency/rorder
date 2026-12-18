@@ -20,7 +20,7 @@ export default function ForgotPassword() {
     const result = await requestReset({ email });
     if (result.ok) {
       setSent(true);
-      setMessage(result.message || 'If that email is registered, a 6-digit reset code was sent.');
+      setMessage(result.message || 'If that email is registered, a password reset link was sent to your inbox.');
       if (result.demoCode) {
         setMessage(`${result.message || 'Reset code sent.'} (Demo code: ${result.demoCode})`);
       }
@@ -42,8 +42,8 @@ export default function ForgotPassword() {
           <h1>Reset your password</h1>
           <p className="muted" style={{ marginTop: 6 }}>
             {sent
-              ? 'Check your inbox or SMS for your 6-digit code.'
-              : 'Enter your restaurant email to receive a password reset code.'}
+              ? 'Check your email inbox (and spam folder) for your password reset link.'
+              : 'Enter your restaurant email to receive a password reset link.'}
           </p>
         </div>
 

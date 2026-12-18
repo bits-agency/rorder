@@ -5,7 +5,7 @@ export const SITE = {
   whatsapp: '2349136447931',
   phone: '09136447931',
   email: 'ibamidele029@gmail.com',
-  monthlyPrice: '₦25,000',
+  monthlyPrice: '₦15,000',
   legalReviewed: true,
   trialLabel: 'Free pilot for your first restaurant branch',
 };

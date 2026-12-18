@@ -180,8 +180,9 @@ export function createAppServer() {
   return createServer(async (req, res) => {
     applySecurityHeaders(res);
 
-    const trustProxy = process.env.TRUST_PROXY === 'true' || process.env.NODE_ENV === 'production';
-    const cfIp = typeof req.headers['cf-connecting-ip'] === 'string' ? req.headers['cf-connecting-ip'].trim() : '';
+    const trustProxy = ['true', '1'].includes(String(process.env.TRUST_PROXY || '').toLowerCase()) || process.env.NODE_ENV === 'production';
+    const trustCloudflare = ['true', '1'].includes(String(process.env.TRUST_CLOUDFLARE || '').toLowerCase());
+    const cfIp = trustCloudflare && typeof req.headers['cf-connecting-ip'] === 'string' ? req.headers['cf-connecting-ip'].trim() : '';
     const realIp = typeof req.headers['x-real-ip'] === 'string' ? req.headers['x-real-ip'].trim() : '';
     const forwardedParts = typeof req.headers['x-forwarded-for'] === 'string'
       ? req.headers['x-forwarded-for'].split(',').map((s) => s.trim()).filter(Boolean)
@@ -305,6 +306,18 @@ export function createAppServer() {
         res.end(JSON.stringify({ ok: false, code: 'UNAUTHORIZED', error: 'Must be logged in to upload assets.' }));
         return;
       }
+      const uploadAllowedRoles = ['owner', 'manager', 'platform_admin', 'super_admin', 'operations_onboarding', 'support_agent'];
+      if (!uploadAllowedRoles.includes(actor.role)) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, code: 'FORBIDDEN', error: 'You are not allowed to upload assets.' }));
+        return;
+      }
+      const uploadRl = await handlers.hitRateLimit('upload', actor.tenantId || actor.id, 30, 3600_000);
+      if (uploadRl.limited) {
+        res.writeHead(429, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, code: 'RATE_LIMITED', error: 'Hourly upload limit reached. Please try again later.' }));
+        return;
+      }
       try {
         const body = await readBody(req, 5 * 1024 * 1024);
         const { dataUrl, folder } = JSON.parse(body);
@@ -313,7 +326,8 @@ export function createAppServer() {
           res.end(JSON.stringify({ ok: false, error: 'Invalid image format.' }));
           return;
         }
-        const uploadRes = await uploadImage(dataUrl, { folder: folder || 'rorder' });
+        const scopedFolder = actor.tenantId ? `${actor.tenantId}_${folder || 'assets'}` : (folder || 'rorder');
+        const uploadRes = await uploadImage(dataUrl, { folder: scopedFolder });
         if (!uploadRes.ok) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: false, error: uploadRes.error || 'Upload failed.' }));
@@ -406,7 +420,15 @@ export function createAppServer() {
 
       let args = {};
       try {
-        if (raw.trim()) args = JSON.parse(raw);
+        if (raw.trim()) {
+          const ct = String(req.headers['content-type'] || '').toLowerCase();
+          if (ct && !ct.includes('application/json')) {
+            res.writeHead(415, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, code: 'VALIDATION', error: 'Content-Type must be application/json.' }));
+            return;
+          }
+          args = JSON.parse(raw);
+        }
       } catch {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: false, code: 'VALIDATION', error: 'Invalid JSON body.' }));

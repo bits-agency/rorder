@@ -6,6 +6,7 @@ export {
   getActorFromSession,
   hashPassword,
   hashToken,
+  hitRateLimit,
   isPlatformActor,
   PLANS,
   verifyPassword,

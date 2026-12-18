@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useMutation, useQuery } from '../../api/react';
 import { formatNaira, PHONE_PATTERN } from '../../utils/pricing';
+import { todayISO } from '../../utils/hours';
 import { useFeedback } from '../../components/feedback';
 import { Skeleton } from '../../components/PageLoader';
 
@@ -14,7 +15,7 @@ export default function RidersPage() {
   const { toast, confirm } = useFeedback();
 
   const [tab, setTab] = useState('reconcile'); // 'reconcile' | 'roster'
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [selectedDate, setSelectedDate] = useState(() => todayISO());
   const [expandedRider, setExpandedRider] = useState(null);
   const [selectedOrders, setSelectedOrders] = useState({}); // { [riderId]: [orderId, ...] }
   const [remitNote, setRemitNote] = useState('');

@@ -431,8 +431,11 @@ export async function listEmailLogs(actor, { limit = 50 } = {}) {
   return ok({ logs });
 }
 
-export async function cleanupExpiredRecords() {
+let lastCleanupSweep = 0;
+export async function cleanupExpiredRecords(force = false) {
   const now = Date.now();
+  if (!force && now - lastCleanupSweep < 6 * 3600_000) return ok({ skipped: true });
+  lastCleanupSweep = now;
   await db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
   await db.prepare('DELETE FROM password_resets WHERE expires_at <= ?').run(now);
   await db.prepare('DELETE FROM rate_limits WHERE reset_at <= ?').run(now);

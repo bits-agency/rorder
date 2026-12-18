@@ -479,7 +479,7 @@ export async function initializePayment({ orderToken, callbackUrl, channel = 'ca
 
   if (channel === 'bank_transfer') {
     const res = await createPaystackBankTransferCharge({
-      email: `${cleanPhone}@orders.rorder.shop`,
+      email: `${cleanPhone}@orders.roder.com.ng`,
       amountKobo: Math.round(Number(o.total) * 100),
       reference: ref,
       metadata,
@@ -581,21 +581,24 @@ export async function verifyPayment({ orderToken, reference }) {
 
 export async function expireStaleOrders() {
   const now = Date.now();
-  const placed = await db.prepare("SELECT o.*, t.accept_window_min FROM orders o JOIN tenants t ON o.tenant_id = t.id WHERE o.status = 'placed'").all();
+  const placed = await db.prepare(`
+    SELECT o.id, o.tenant_id, o.token
+    FROM orders o
+    JOIN tenants t ON o.tenant_id = t.id
+    WHERE o.status = 'placed'
+      AND (? >= o.created_at + t.accept_window_min * 60000)
+  `).all(now);
 
   for (const o of placed) {
-    const expiresAt = o.created_at + o.accept_window_min * 60000;
-    if (now >= expiresAt) {
-      const updated = await db.prepare("UPDATE orders SET status = 'expired' WHERE id = ? AND status = 'placed'").run(o.id);
-      if (!updated.changes) continue;
-      await db.prepare(`
-        INSERT INTO order_events (order_id, kind, status, note, by, at)
-        VALUES (?, 'status', 'expired', 'Order expired after no response', 'system', ?)
-      `).run(o.id, now);
+    const updated = await db.prepare("UPDATE orders SET status = 'expired' WHERE id = ? AND status = 'placed'").run(o.id);
+    if (!updated.changes) continue;
+    await db.prepare(`
+      INSERT INTO order_events (order_id, kind, status, note, by, at)
+      VALUES (?, 'status', 'expired', 'Order expired after no response', 'system', ?)
+    `).run(o.id, now);
 
-      realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
-      realtime.publish(`order:${o.token}`, { event: 'order.changed', orderId: o.id, token: o.token });
-    }
+    realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
+    realtime.publish(`order:${o.token}`, { event: 'order.changed', orderId: o.id, token: o.token });
   }
 
   return ok();

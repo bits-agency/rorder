@@ -9,7 +9,9 @@ export async function login({ email, password, clientIp = 'global' }) {
 
   const rlKey = `${clientIp}:${cleanEmail}`;
   const rl = await hitRateLimit('login', rlKey, 5, 10 * 60 * 1000);
-  if (rl.limited) {
+  const rlEmail = await hitRateLimit('login_email', cleanEmail, 15, 15 * 60 * 1000);
+  const rlIp = await hitRateLimit('login_ip', clientIp, 25, 10 * 60 * 1000);
+  if (rl.limited || rlEmail.limited || rlIp.limited) {
     return fail('RATE_LIMITED', 'Too many sign-in attempts. Please wait a few minutes and try again.');
   }
 
@@ -19,6 +21,7 @@ export async function login({ email, password, clientIp = 'global' }) {
   }
 
   await clearRateLimit('login', rlKey);
+  await clearRateLimit('login_email', cleanEmail);
 
   const token = randomBytes(24).toString('hex');
   const now = Date.now();

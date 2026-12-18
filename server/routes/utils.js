@@ -39,20 +39,21 @@ export function normalizePlanId(plan) {
 
 export async function hitRateLimit(scope, key, max, windowMs) {
   const now = Date.now();
-  const row = await db.prepare('SELECT count, reset_at FROM rate_limits WHERE scope = ? AND key = ?').get(scope, key);
-  if (!row || row.reset_at <= now) {
-    await db.prepare(`
-      INSERT INTO rate_limits (scope, key, count, reset_at)
-      VALUES (?, ?, 1, ?)
-      ON CONFLICT(scope, key) DO UPDATE SET count = 1, reset_at = excluded.reset_at
-    `).run(scope, key, now + windowMs);
-    return { limited: false, remaining: max - 1 };
-  }
-  if (row.count >= max) {
+  const nextReset = now + windowMs;
+  const row = await db.prepare(`
+    INSERT INTO rate_limits (scope, key, count, reset_at)
+    VALUES (?, ?, 1, ?)
+    ON CONFLICT (scope, key) DO UPDATE SET
+      count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
+      reset_at = CASE WHEN rate_limits.reset_at <= ? THEN excluded.reset_at ELSE rate_limits.reset_at END
+    RETURNING count
+  `).get(scope, key, nextReset, now, now);
+
+  const count = Number(row?.count || 1);
+  if (count > max) {
     return { limited: true, remaining: 0 };
   }
-  await db.prepare('UPDATE rate_limits SET count = count + 1 WHERE scope = ? AND key = ?').run(scope, key);
-  return { limited: false, remaining: max - (row.count + 1) };
+  return { limited: false, remaining: Math.max(0, max - count) };
 }
 
 export async function clearRateLimit(scope, key) {

@@ -505,6 +505,19 @@ const SCHEMA_SQL = `
   CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_reference ON tenant_invoices(reference);
 `;
 
+const MIGRATIONS = [
+  {
+    id: 2,
+    name: 'orders_sweep_indexes',
+    sql: `
+      CREATE INDEX IF NOT EXISTS idx_orders_status_created ON orders(status, created_at);
+      CREATE INDEX IF NOT EXISTS idx_orders_anonymize_pending ON orders(created_at)
+        WHERE status IN ('delivered', 'collected', 'declined', 'cancelled', 'expired')
+          AND customer_name != 'Anonymized Customer';
+    `,
+  },
+];
+
 let initPromise = null;
 
 export function initDatabase() {
@@ -517,6 +530,20 @@ export function initDatabase() {
          ON CONFLICT (id) DO NOTHING`,
         [Date.now()]
       );
+      for (const m of MIGRATIONS) {
+        const applied = await db.get('SELECT id FROM schema_migrations WHERE id = $1', [m.id]);
+        if (!applied) {
+          await withTransaction(async () => {
+            await db.exec(m.sql);
+            await db.run(
+              `INSERT INTO schema_migrations (id, name, applied_at)
+               VALUES ($1, $2, $3)
+               ON CONFLICT (id) DO NOTHING`,
+              [m.id, m.name, Date.now()]
+            );
+          });
+        }
+      }
     })();
   }
   return initPromise;

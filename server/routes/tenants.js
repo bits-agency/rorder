@@ -41,7 +41,7 @@ export async function getTenantBySlug(slug) {
   const categories = await db.prepare('SELECT id, name FROM categories WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
   const bank = await db.prepare('SELECT * FROM tenant_bank WHERE tenant_id = ?').get(t.id);
   const kyc = await db.prepare('SELECT status, nin_masked, owner_name, cac_number, verified_at FROM tenant_kyc WHERE tenant_id = ?').get(t.id);
-  const orderCount = (await db.prepare('SELECT count(*) as count FROM orders WHERE tenant_id = ?').get(t.id))?.count || 0;
+  const orderCount = (await db.prepare("SELECT count(*) as count FROM orders WHERE tenant_id = ? AND status != 'awaiting_payment'").get(t.id))?.count || 0;
   const isCapReached = (t.plan === 'free' || t.plan === 'pilot') && orderCount >= 25;
 
   return ok({
@@ -133,7 +133,7 @@ export async function getTenantAdmin(actor, { tenantId }) {
   const categories = await db.prepare('SELECT id, name FROM categories WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
   const blocked = (await db.prepare('SELECT phone FROM blocked_phones WHERE tenant_id = ?').all(t.id)).map((b) => b.phone);
   const kyc = await db.prepare('SELECT status, nin_masked, owner_name, cac_number, verified_at, rejection_reason FROM tenant_kyc WHERE tenant_id = ?').get(t.id);
-  const orderCount = (await db.prepare('SELECT count(*) as count FROM orders WHERE tenant_id = ?').get(t.id))?.count || 0;
+  const orderCount = (await db.prepare("SELECT count(*) as count FROM orders WHERE tenant_id = ? AND status != 'awaiting_payment'").get(t.id))?.count || 0;
   const isCapReached = (t.plan === 'free' || t.plan === 'pilot') && orderCount >= 25;
 
   return ok({

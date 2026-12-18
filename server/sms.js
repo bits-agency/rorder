@@ -18,6 +18,7 @@ export async function sendSms({ to, message, senderId = 'RORDER' }) {
     try {
       const response = await fetch('https://api.ng.termii.com/api/sms/send', {
         method: 'POST',
+        signal: AbortSignal.timeout(10000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           to: normalizedTo,
