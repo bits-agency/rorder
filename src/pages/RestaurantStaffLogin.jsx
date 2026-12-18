@@ -29,11 +29,15 @@ export default function RestaurantStaffLogin() {
   useDocumentMeta(`${tenant.name} Staff Portal · roder`, tenant.brandColor, tenant.logo);
   useNoIndex();
 
-  // If already logged in for this restaurant, route directly to orders
-  if (session && (session.tenantId === tenant.id || isPlatformStaff(session.role))) {
+  // Only auto-redirect restaurant staff who belong to this exact restaurant.
+  // Platform admins (Superadmin) still see the login form so they can test or switch accounts,
+  // with an optional shortcut banner to jump straight into this restaurant's console.
+  if (session && session.tenantId === tenant.id) {
     const target = location.state?.from || `/staff/${tenant.slug}/orders`;
     return <Navigate to={target} replace />;
   }
+
+  const isPlatformSignedIn = Boolean(session && isPlatformStaff(session.role));
 
   const submit = async (e) => {
     e.preventDefault();
@@ -108,6 +112,34 @@ export default function RestaurantStaffLogin() {
             Sign in to access your kitchen screen, live orders, and rider dispatch.
           </p>
         </div>
+
+        {isPlatformSignedIn && (
+          <div
+            className="alert alert-info"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              fontSize: '0.84rem',
+              padding: '10px 12px',
+              borderRadius: 12,
+              background: '#fff7ed',
+              border: '1px solid #fed7aa',
+              color: '#9a3412',
+            }}
+          >
+            <span>
+              You are currently signed in as <b>{session.name}</b> (Platform). Sign in as {tenant.name} staff below, or jump straight to their console:
+            </span>
+            <Link
+              to={location.state?.from || `/staff/${tenant.slug}/orders`}
+              className="btn btn-sm btn-soft"
+              style={{ alignSelf: 'flex-start' }}
+            >
+              Open {tenant.name} Console →
+            </Link>
+          </div>
+        )}
 
         <label className="field">
           <span>Staff Email</span>

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router-dom';
-import { Clock, CreditCard, LayoutGrid, MapPin, MessageCircle, Minus, Package, Plus, Receipt, Search, ShoppingBag, Truck } from 'lucide-react';
+import { ChevronDown, ChevronUp, Clock, CreditCard, LayoutGrid, MapPin, MessageCircle, Minus, Package, Plus, Receipt, Search, ShoppingBag, Truck } from 'lucide-react';
 import AppShell from '../components/AppShell';
 import ItemModal from '../components/ItemModal';
 import MyOrders from '../components/MyOrders';
@@ -34,6 +34,7 @@ export default function Storefront() {
   const [visibleLimit, setVisibleLimit] = useState(12);
   const [activeItem, setActiveItem] = useState(null);
   const [showOrders, setShowOrders] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [needsOtp, setNeedsOtp] = useState(false);
   const [rawCart, setCart] = useLocalState(`rorder.cart.${tenant.id}`, []);
   const [rawTokens, setTokens] = useLocalState(`rorder.tokens.${tenant.id}`, []);
@@ -411,48 +412,84 @@ export default function Storefront() {
       )}
 
       <section className="card about" aria-labelledby="about-h">
-        <h2 id="about-h" style={{ fontSize: '1.2rem' }}>About {tenant.name}</h2>
-        {tenant.story && <p style={{ fontSize: '0.92rem', lineHeight: 1.6, marginBottom: 12 }}>{tenant.story}</p>}
-        <div className="about-grid">
-          <div style={{ display: 'grid', gap: 8, alignContent: 'start' }}>
-            {tenant.address && <p><MapPin size={14} style={{ verticalAlign: -2 }} /> {tenant.address}</p>}
-            {(tenant.googleMapsUrl || tenant.address) && (
-              <p>
-                <a href={tenant.googleMapsUrl || `https://maps.google.com/?q=${encodeURIComponent(tenant.address + ', ' + tenant.city)}`} target="_blank" rel="noreferrer" style={{ textDecoration: 'underline' }}>
-                  Open in Google Maps / Directions
-                </a>
-              </p>
-            )}
-            {tenant.phone && <p><a href={`tel:${tenant.phone.replace(/\s/g, '')}`}>Call {tenant.phone}</a></p>}
-            {tenant.whatsapp && <p><a href={`https://wa.me/${waNumber(tenant.whatsapp)}`} target="_blank" rel="noreferrer">Message on WhatsApp</a></p>}
-            {tenant.instagram && (
-              <p>
-                <a href={tenant.instagram.startsWith('http') ? tenant.instagram : `https://instagram.com/${tenant.instagram.replace('@', '')}`} target="_blank" rel="noreferrer">
-                  Follow on Instagram
-                </a>
-              </p>
-            )}
-            {tenant.tiktok && (
-              <p>
-                <a href={tenant.tiktok.startsWith('http') ? tenant.tiktok : `https://tiktok.com/@${tenant.tiktok.replace('@', '')}`} target="_blank" rel="noreferrer">
-                  Follow on TikTok
-                </a>
-              </p>
-            )}
+        <button
+          type="button"
+          onClick={() => setAboutOpen((o) => !o)}
+          aria-expanded={aboutOpen}
+          aria-controls="about-details"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            width: '100%',
+            background: 'none',
+            border: 'none',
+            padding: 0,
+            cursor: 'pointer',
+            textAlign: 'left',
+            color: 'inherit',
+          }}
+        >
+          <div>
+            <h2 id="about-h" style={{ fontSize: '1.15rem', margin: 0 }}>About {tenant.name}</h2>
+            <p className="muted tiny" style={{ margin: '3px 0 0' }}>
+              {[tenant.city, todayHoursLabel(tenant, now)].filter(Boolean).join(' · ')}
+            </p>
           </div>
-          <dl className="hours-list">
-            {DAYS.map((d) => {
-              const w = tenant.hours?.[d] || { open: '09:00', close: '22:00', closed: false };
-              return (
-                <div key={d} className={dayKey(now) === d ? 'today' : ''}>
-                  <dt>{DAY_LABELS[d]}</dt>
-                  <dd>{w.closed ? 'Closed' : `${formatClock(w.open)} – ${formatClock(w.close)}`}</dd>
-                </div>
-              );
-            })}
-          </dl>
-        </div>
-        <p className="tiny"><Link to="/privacy">Privacy notice</Link> · <Link to="/terms">Terms</Link> · <Link to={`${base}/staff`}>Staff sign in</Link> · Powered by roder</p>
+          <span
+            className="muted tiny"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, fontWeight: 600 }}
+          >
+            {aboutOpen ? <>Hide <ChevronUp size={16} /></> : <>Hours &amp; info <ChevronDown size={16} /></>}
+          </span>
+        </button>
+
+        {aboutOpen && (
+          <div id="about-details" style={{ marginTop: 14 }}>
+            {tenant.story && <p style={{ fontSize: '0.92rem', lineHeight: 1.6, marginBottom: 12 }}>{tenant.story}</p>}
+            <div className="about-grid">
+              <div style={{ display: 'grid', gap: 8, alignContent: 'start' }}>
+                {tenant.address && <p><MapPin size={14} style={{ verticalAlign: -2 }} /> {tenant.address}</p>}
+                {(tenant.googleMapsUrl || tenant.address) && (
+                  <p>
+                    <a href={tenant.googleMapsUrl || `https://maps.google.com/?q=${encodeURIComponent(tenant.address + ', ' + tenant.city)}`} target="_blank" rel="noreferrer" style={{ textDecoration: 'underline' }}>
+                      Open in Google Maps / Directions
+                    </a>
+                  </p>
+                )}
+                {tenant.phone && <p><a href={`tel:${tenant.phone.replace(/\s/g, '')}`}>Call {tenant.phone}</a></p>}
+                {tenant.whatsapp && <p><a href={`https://wa.me/${waNumber(tenant.whatsapp)}`} target="_blank" rel="noreferrer">Message on WhatsApp</a></p>}
+                {tenant.instagram && (
+                  <p>
+                    <a href={tenant.instagram.startsWith('http') ? tenant.instagram : `https://instagram.com/${tenant.instagram.replace('@', '')}`} target="_blank" rel="noreferrer">
+                      Follow on Instagram
+                    </a>
+                  </p>
+                )}
+                {tenant.tiktok && (
+                  <p>
+                    <a href={tenant.tiktok.startsWith('http') ? tenant.tiktok : `https://tiktok.com/@${tenant.tiktok.replace('@', '')}`} target="_blank" rel="noreferrer">
+                      Follow on TikTok
+                    </a>
+                  </p>
+                )}
+              </div>
+              <dl className="hours-list">
+                {DAYS.map((d) => {
+                  const w = tenant.hours?.[d] || { open: '09:00', close: '22:00', closed: false };
+                  return (
+                    <div key={d} className={dayKey(now) === d ? 'today' : ''}>
+                      <dt>{DAY_LABELS[d]}</dt>
+                      <dd>{w.closed ? 'Closed' : `${formatClock(w.open)} – ${formatClock(w.close)}`}</dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </div>
+          </div>
+        )}
+        <p className="tiny" style={{ marginTop: 12 }}><Link to="/privacy">Privacy notice</Link> · <Link to="/terms">Terms</Link> · <Link to={`${base}/staff`}>Staff sign in</Link> · Powered by roder</p>
       </section>
 
       {cartCount > 0 && (
