@@ -495,6 +495,7 @@ export function createAppServer() {
         else if (action === 'submitLead') result = handlers.submitLead({ ...args, clientIp });
         else if (action === 'setLeadStatus') result = handlers.setLeadStatus(actor, args);
         else if (action === 'setTenantStatus') result = handlers.setTenantStatus(actor, args);
+        else if (action === 'deleteTenant') result = handlers.deleteTenant(actor, args);
         else if (action === 'createTenant') result = handlers.createTenant(actor, args);
         else if (action === 'listPlatformStaff') result = handlers.listPlatformStaff(actor);
         else if (action === 'createPlatformStaff') result = handlers.createPlatformStaff(actor, args);

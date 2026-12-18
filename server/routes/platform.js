@@ -106,6 +106,30 @@ export async function setTenantStatus(actor, { tenantId, status }) {
   return ok();
 }
 
+export async function deleteTenant(actor, { tenantId }) {
+  if (!isPlatformActor(actor) || !isSuperAdminRole(actor.role)) {
+    return fail('FORBIDDEN', 'Superadmin only.');
+  }
+  if (!tenantId || typeof tenantId !== 'string') {
+    return fail('VALIDATION', 'Tenant ID is required.');
+  }
+
+  const deleted = await withTransaction(async () => {
+    const t = await db.prepare('SELECT id, name, slug FROM tenants WHERE id = ?').get(tenantId);
+    if (!t) return null;
+
+    await db.prepare('DELETE FROM phone_verifications WHERE tenant_id = ?').run(tenantId);
+    await db.prepare('DELETE FROM idempotency_keys WHERE tenant_id = ?').run(tenantId);
+    await db.prepare('DELETE FROM tenants WHERE id = ?').run(tenantId);
+    return t;
+  });
+
+  if (!deleted) return fail('NOT_FOUND', 'Restaurant not found.');
+
+  realtime.publish(`tenant:${tenantId}`, { event: 'tenant.deleted', tenantId });
+  return ok({ deletedId: deleted.id, name: deleted.name, slug: deleted.slug });
+}
+
 export async function setTenantPlan(actor, { tenantId, plan, cycle }) {
   if (!isPlatformActor(actor) || !canBillRole(actor.role)) return fail('FORBIDDEN', 'Operations or Superadmin only.');
   const cleanPlan = normalizePlanId(plan);

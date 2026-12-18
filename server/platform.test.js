@@ -156,5 +156,38 @@ describe('Group 2: BAMIETECH Platform Administration & RBAC', () => {
     expect(denied.ok).toBe(false);
     expect(denied.code).toBe('FORBIDDEN');
   });
+
+  it('only superadmin can permanently delete a restaurant and cascade its data', async () => {
+    const created = await handlers.createTenant(superAdminActor, {
+      name: 'Temp Test Spot',
+      city: 'Akure',
+      phone: '+2348099988776',
+      ownerName: 'Temp Owner',
+      email: 'temp-delete@example.ng',
+      password: 'TempPassword123!',
+    });
+    expect(created.ok).toBe(true);
+    const tid = created.tenant.id;
+    const slug = created.tenant.slug;
+
+    // Onboarding & support staff cannot delete restaurants
+    const opsDenied = await handlers.deleteTenant(onboardingActor, { tenantId: tid });
+    expect(opsDenied.ok).toBe(false);
+    expect(opsDenied.code).toBe('FORBIDDEN');
+
+    const supDenied = await handlers.deleteTenant(supportActor, { tenantId: tid });
+    expect(supDenied.ok).toBe(false);
+    expect(supDenied.code).toBe('FORBIDDEN');
+
+    // Superadmin can permanently delete it
+    const delRes = await handlers.deleteTenant(superAdminActor, { tenantId: tid });
+    expect(delRes.ok).toBe(true);
+    expect(delRes.deletedId).toBe(tid);
+
+    // Slug is no longer found
+    const lookup = await handlers.getTenantBySlug(slug);
+    expect(lookup.ok).toBe(false);
+    expect(lookup.code).toBe('NOT_FOUND');
+  });
 });
 

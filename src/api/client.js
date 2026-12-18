@@ -173,7 +173,7 @@ export const api = new Proxy({}, {
 
 // Server-side scheduler stand-in: expires orders nobody accepted in time (only needed in mock/demo mode)
 if (typeof window !== 'undefined') {
-  if (import.meta.env.VITE_DEMO_MODE !== 'false') {
+  if (import.meta.env.VITE_DEMO_MODE === 'true') {
     const sweep = () => call('expireStaleOrders');
     sweep();
     setInterval(sweep, 15000);

@@ -47,6 +47,7 @@ export default function PlatformDashboard() {
   // Platform Mutations
   const [logout] = useMutation('logout', { silent: true });
   const [setStatus] = useMutation('setTenantStatus');
+  const [deleteTenant, { pending: deletingTenant }] = useMutation('deleteTenant', { silent: true });
   const [setPlan] = useMutation('setTenantPlan');
   const [reviewKyc] = useMutation('reviewTenantKyc');
   const [setLeadStatus] = useMutation('setLeadStatus');
@@ -66,6 +67,8 @@ export default function PlatformDashboard() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [planFilter, setPlanFilter] = useState('all');
   const [planModalTenant, setPlanModalTenant] = useState(null);
+  const [deleteModalTenant, setDeleteModalTenant] = useState(null);
+  const [deleteConfirmSlug, setDeleteConfirmSlug] = useState('');
   const [selectedCycle, setSelectedCycle] = useState('monthly');
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [subModalTenant, setSubModalTenant] = useState(null);
@@ -564,6 +567,19 @@ export default function PlatformDashboard() {
                                   style={isSuspended ? {} : { color: '#dc2626' }}
                                 >
                                   {isSuspended ? 'Reactivate' : 'Suspend'}
+                                </button>
+                              )}
+                              {isSuperAdmin(role) && (
+                                <button
+                                  type="button"
+                                  className="btn btn-xs btn-danger"
+                                  title={`Permanently delete ${t.name}`}
+                                  onClick={() => {
+                                    setDeleteModalTenant(t);
+                                    setDeleteConfirmSlug('');
+                                  }}
+                                >
+                                  <Trash2 size={12} /> Delete
                                 </button>
                               )}
                             </div>
@@ -1538,6 +1554,58 @@ export default function PlatformDashboard() {
               <button type="button" className="btn btn-light" onClick={() => setSubModalTenant(null)}>Cancel</button>
               <button className="btn btn-primary" disabled={recordingSub}>
                 {recordingSub ? 'Recording…' : 'Record & Renew Subscription'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {deleteModalTenant && (
+        <Modal
+          label={`Delete ${deleteModalTenant.name}`}
+          onClose={() => { setDeleteModalTenant(null); setDeleteConfirmSlug(''); }}
+          width={460}
+        >
+          <form
+            className="sheet-body"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (deleteConfirmSlug.trim().toLowerCase() !== deleteModalTenant.slug.toLowerCase()) return;
+              const res = await deleteTenant({ tenantId: deleteModalTenant.id });
+              if (res.ok) {
+                toast.success(`${deleteModalTenant.name} permanently deleted.`);
+                setDeleteModalTenant(null);
+                setDeleteConfirmSlug('');
+                stats.refetch();
+              } else {
+                toast.error(res.error || 'Could not delete restaurant.');
+              }
+            }}
+          >
+            <h2 style={{ color: '#b91c1c' }}>Permanently delete {deleteModalTenant.name}?</h2>
+            <p className="muted" style={{ fontSize: '0.88rem' }}>
+              This cannot be undone. It permanently deletes the restaurant, its menu, orders, riders, staff accounts, KYC record, and invoices, and frees up <code>/{deleteModalTenant.slug}</code>.
+            </p>
+            <label className="field">
+              <span>Type <code>{deleteModalTenant.slug}</code> to confirm</span>
+              <input
+                className="input"
+                data-autofocus
+                placeholder={deleteModalTenant.slug}
+                value={deleteConfirmSlug}
+                onChange={(e) => setDeleteConfirmSlug(e.target.value)}
+                autoComplete="off"
+              />
+            </label>
+            <div className="row-wrap" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
+              <button type="button" className="btn btn-light" onClick={() => { setDeleteModalTenant(null); setDeleteConfirmSlug(''); }}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-danger-solid"
+                disabled={deletingTenant || deleteConfirmSlug.trim().toLowerCase() !== deleteModalTenant.slug.toLowerCase()}
+              >
+                {deletingTenant ? 'Deleting…' : 'Permanently delete'}
               </button>
             </div>
           </form>

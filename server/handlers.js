@@ -88,6 +88,7 @@ export {
   createPlatformStaff,
   createTenant,
   deletePlatformStaff,
+  deleteTenant,
   listEmailLogs,
   listLeads,
   listPlatformStaff,
