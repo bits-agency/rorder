@@ -5,13 +5,17 @@ import { createPaystackBankTransferCharge, verifyPaystackTransaction, initialize
 import { openStatus } from '../../src/utils/hours.js';
 import { checkAction, isClosed } from '../../src/utils/orders.js';
 import { PHONE_PATTERN, calcTotals, phoneDigits, samePhone } from '../../src/utils/pricing.js';
-import { authorize, fail, getPlan, hitRateLimit, isPlatformActor, isTenantInt, isTenantStr, normalizePlanId, ok } from './utils.js';
+import { authorize, clearRateLimit, fail, getPlan, hitRateLimit, isPlatformActor, isTenantInt, isTenantStr, normalizePlanId, ok } from './utils.js';
 import { getTenantHours } from './tenants.js';
 import { isPhoneVerified } from './otp.js';
 
 const MAX_OPEN_ORDERS_PER_PHONE = 5;
 
-export async function placeOrder({ tenantId, draft, idempotencyKey = null }) {
+export async function placeOrder({ tenantId, draft, idempotencyKey = null, clientIp = 'global' }) {
+  const rl = await hitRateLimit('order', `${tenantId}:${clientIp}`, 20, 10 * 60 * 1000);
+  if (rl.limited) {
+    return fail('RATE_LIMITED', 'Too many orders placed from this network. Please wait a few minutes.');
+  }
   return withTransaction(async () => {
     const now = Date.now();
     const tenant = await db.prepare('SELECT * FROM tenants WHERE id = ?').get(tenantId);
@@ -659,8 +663,13 @@ export async function riderAction({ token, action, deliveryOtp }) {
       const tenant = await db.prepare('SELECT require_delivery_otp FROM tenants WHERE id = ?').get(o.tenant_id);
       if (tenant?.require_delivery_otp && o.delivery_otp) {
         if (String(deliveryOtp ?? '').trim() !== String(o.delivery_otp)) {
+          const pinRl = await hitRateLimit('delivery_pin', token, 5, 10 * 60 * 1000);
+          if (pinRl.limited) {
+            return fail('RATE_LIMITED', 'Too many wrong delivery PIN attempts. Please wait 10 minutes or ask the restaurant manager to mark it delivered.', 'deliveryOtp');
+          }
           return fail('INVALID_PIN', 'Ask the customer for the 4-digit delivery PIN shown on their order tracker.', 'deliveryOtp');
         }
+        await clearRateLimit('delivery_pin', token);
       }
       await db.prepare("UPDATE orders SET status = 'delivered' WHERE id = ? AND status = 'out_for_delivery'").run(o.id);
       await db.prepare("UPDATE deliveries SET status = 'delivered' WHERE token = ?").run(token);

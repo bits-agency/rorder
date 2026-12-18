@@ -19,7 +19,9 @@ ENV PORT=3001
 ENV DATA_DIR=/data
 ENV UPLOADS_DIR=/data/uploads
 
-RUN mkdir -p /data /data/uploads
+RUN mkdir -p /data /data/uploads && chown -R node:node /app /data
+
+USER node
 
 EXPOSE 3001
 

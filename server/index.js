@@ -16,7 +16,11 @@ const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const distDir = resolve(__dirname, '..', 'dist');
 const uploadsDir = getUploadsDir();
 if (!existsSync(uploadsDir)) {
-  mkdirSync(uploadsDir, { recursive: true });
+  try {
+    mkdirSync(uploadsDir, { recursive: true });
+  } catch {
+    // Host bind-mount may restrict mkdir; Cloudinary handles uploads in production
+  }
 }
 
 const MIME_TYPES = {
@@ -92,14 +96,14 @@ async function isOriginAllowed(origin, reqHost) {
     if (configured.includes(parsed.origin.toLowerCase())) return true;
 
     const host = parsed.hostname.toLowerCase();
-    if (
+    const isDevLocal = process.env.NODE_ENV !== 'production' && (
       host === 'localhost' ||
       host === '127.0.0.1' ||
-      host.endsWith('.localhost') ||
+      host.endsWith('.localhost')
+    );
+    if (
+      isDevLocal ||
       host === 'roder.com.ng' || host.endsWith('.roder.com.ng') ||
-      host === 'roder.ng' || host.endsWith('.roder.ng') ||
-      host === 'rorder.shop' || host.endsWith('.rorder.shop') ||
-      host === 'rorder.ng' || host.endsWith('.rorder.ng') ||
       (process.env.RENDER_EXTERNAL_HOSTNAME && host === process.env.RENDER_EXTERNAL_HOSTNAME.toLowerCase())
     ) {
       return true;
@@ -119,7 +123,7 @@ function applySecurityHeaders(res) {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' https://js.paystack.co; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https: blob:; connect-src 'self' https://api.paystack.co https:; frame-src https://checkout.paystack.com https://standard.paystack.co; base-uri 'self'; frame-ancestors 'none'"
+    "default-src 'self'; script-src 'self' https://js.paystack.co; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https: blob:; connect-src 'self' https://api.paystack.co; frame-src https://checkout.paystack.com https://standard.paystack.co; base-uri 'self'; frame-ancestors 'none'"
   );
   if (process.env.NODE_ENV === 'production') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -156,10 +160,15 @@ function parseCookies(req) {
 }
 
 const rateLimitMap = new Map();
+const MAX_RATE_LIMIT_ENTRIES = 10000;
 function checkRateLimit(ip, limit = 120, windowMs = 60000) {
   const now = Date.now();
   let record = rateLimitMap.get(ip);
   if (!record || record.reset < now) {
+    if (rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
+      const oldestKey = rateLimitMap.keys().next().value;
+      if (oldestKey !== undefined) rateLimitMap.delete(oldestKey);
+    }
     record = { count: 0, reset: now + windowMs };
     rateLimitMap.set(ip, record);
   }
@@ -172,7 +181,12 @@ export function createAppServer() {
     applySecurityHeaders(res);
 
     const trustProxy = process.env.TRUST_PROXY === 'true' || process.env.NODE_ENV === 'production';
-    const clientIp = (trustProxy ? req.headers['x-forwarded-for']?.split(',')[0].trim() : null)
+    const cfIp = typeof req.headers['cf-connecting-ip'] === 'string' ? req.headers['cf-connecting-ip'].trim() : '';
+    const realIp = typeof req.headers['x-real-ip'] === 'string' ? req.headers['x-real-ip'].trim() : '';
+    const forwardedParts = typeof req.headers['x-forwarded-for'] === 'string'
+      ? req.headers['x-forwarded-for'].split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+    const clientIp = (trustProxy ? (cfIp || realIp || forwardedParts.at(-1)) : null)
       || req.socket.remoteAddress
       || '127.0.0.1';
 
@@ -280,7 +294,7 @@ export function createAppServer() {
         }
       }
 
-      realtime.subscribe(req, res, channels);
+      realtime.subscribe(req, res, channels, clientIp);
       return;
     }
 
@@ -416,7 +430,7 @@ export function createAppServer() {
         else if (action === 'moveMenuItem') result = handlers.moveMenuItem(actor, args);
         else if (action === 'saveCategory') result = handlers.saveCategory(actor, args);
         else if (action === 'deleteCategory') result = handlers.deleteCategory(actor, args);
-        else if (action === 'placeOrder') result = handlers.placeOrder({ ...args, idempotencyKey });
+        else if (action === 'placeOrder') result = handlers.placeOrder({ ...args, idempotencyKey, clientIp });
         else if (action === 'getOrderByToken') result = handlers.getOrderByToken(args.token);
         else if (action === 'getOrdersByTokens') result = handlers.getOrdersByTokens(args.tokens);
         else if (action === 'lookupOrder') result = handlers.lookupOrder({ ...args, clientIp });
@@ -427,7 +441,11 @@ export function createAppServer() {
         else if (action === 'listOrders') result = handlers.listOrders(actor, args);
         else if (action === 'transition') result = handlers.transition(actor, args);
         else if (action === 'resolveTransfer') result = handlers.resolveTransfer(actor, args);
-        else if (action === 'expireStaleOrders') result = handlers.expireStaleOrders();
+        else if (action === 'expireStaleOrders') {
+          result = handlers.isPlatformActor(actor)
+            ? handlers.expireStaleOrders()
+            : { ok: false, code: 'FORBIDDEN', error: 'Platform admin only.' };
+        }
         else if (action === 'getRiderJob') result = handlers.getRiderJob(args.token);
         else if (action === 'riderAction') result = handlers.riderAction(args);
         else if (action === 'login') {
@@ -465,7 +483,7 @@ export function createAppServer() {
         else if (action === 'requestPasswordReset') result = handlers.requestPasswordReset(args);
         else if (action === 'resetPassword') result = handlers.resetPassword(args);
         else if (action === 'signupTenant') {
-          result = await handlers.signupTenant(actor, args);
+          result = await handlers.signupTenant(actor, { ...args, clientIp });
           if (result.ok && result.session?.token) {
             const cookieFlags = `Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${isSecureReq ? '; Secure' : ''}`;
             res.setHeader('Set-Cookie', `rorder_session=${encodeURIComponent(result.session.token)}; ${cookieFlags}`);

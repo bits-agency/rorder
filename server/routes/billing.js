@@ -4,7 +4,7 @@ import { verifyPaystackTransaction } from '../paystack.js';
 import { sendWelcomeEmail } from '../email.js';
 import { PHONE_PATTERN } from '../../src/utils/pricing.js';
 import { resolveUniqueSlug } from '../../src/utils/slugs.js';
-import { authorize, fail, getPlanPrice, hashPassword, hashToken, isPlatformActor, normalizePlanId, ok, PLANS } from './utils.js';
+import { authorize, fail, getPlanPrice, hashPassword, hashToken, hitRateLimit, isPlatformActor, normalizePlanId, ok, PLANS } from './utils.js';
 
 export async function getBillingInfo(actor, { tenantId }) {
   const denied = authorize(actor, tenantId, ['owner', 'platform_admin']);
@@ -82,7 +82,11 @@ export async function subscribePlan(actor, { tenantId, plan, cycle = 'monthly', 
 
 // ── Self-Serve Signup ─────────────────────────────────────────────────────────
 
-export async function signupTenant(actor, { ownerName, email, password, restaurantName, city, phone, plan }) {
+export async function signupTenant(actor, { ownerName, email, password, restaurantName, city, phone, plan, clientIp = 'global' }) {
+  const rl = await hitRateLimit('signup', clientIp, 10, 60 * 60 * 1000);
+  if (rl.limited) {
+    return fail('RATE_LIMITED', 'Too many signups from this network. Please try again later.');
+  }
   if (!ownerName || ownerName.trim().length < 2) return fail('VALIDATION', 'Enter your name.', 'ownerName');
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) return fail('VALIDATION', 'Enter a valid email address.', 'email');

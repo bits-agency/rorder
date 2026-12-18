@@ -158,10 +158,10 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
 
     const trusted = await fetch(`${baseUrl}/api/getSession`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: 'https://rorder.shop' },
+      headers: { 'Content-Type': 'application/json', Origin: 'https://roder.com.ng' },
       body: '{}',
     });
-    expect(trusted.headers.get('access-control-allow-origin')).toBe('https://rorder.shop');
+    expect(trusted.headers.get('access-control-allow-origin')).toBe('https://roder.com.ng');
     expect(trusted.headers.get('access-control-allow-credentials')).toBe('true');
   });
 
