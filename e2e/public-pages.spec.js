@@ -6,7 +6,7 @@ test.describe('legal pages and restaurant information', () => {
     await page.goto('/');
     await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' }).click();
     await expect(page.getByRole('heading', { name: 'Privacy notice' })).toBeVisible();
-    await expect(page.getByRole('note')).toContainText('not yet been reviewed by a lawyer');
+    await expect(page.getByRole('note')).toHaveCount(0);
     await expect(page.getByText('We do not sell your data')).toBeVisible();
     await page.getByRole('link', { name: 'Terms of service' }).click();
     await expect(page.getByRole('heading', { name: 'Terms of service' })).toBeVisible();
