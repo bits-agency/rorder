@@ -69,6 +69,9 @@ test.describe('legal pages and restaurant information', () => {
   test('every storefront shows address, phone and the weekly opening hours with today highlighted', async ({ page }) => {
     await page.goto('/r/afnah-dutse');
     const about = page.getByRole('region', { name: /About AFNAH/ });
+    // Starts collapsed with today's summary and no public Staff sign in link
+    await expect(about.getByRole('link', { name: 'Staff sign in' })).toHaveCount(0);
+    await about.getByRole('button', { name: /About AFNAH/ }).click();
     await expect(about).toContainText('Kiyawa Road');
     await expect(about.getByRole('link', { name: /Call/ })).toHaveAttribute('href', /^tel:\+?\d+/);
     await expect(about.getByText('Sunday')).toBeVisible();

@@ -221,7 +221,7 @@ export default function ItemEditor({ item, categories, onCreateCategory, onSave,
                               min="0"
                               step="1"
                               inputMode="numeric"
-                              aria-label="Extra price in Naira"
+                              aria-label="Extra price"
                               placeholder="0"
                               value={o.price}
                               onChange={(e) => updateOption(gi, oi, { price: e.target.value })}

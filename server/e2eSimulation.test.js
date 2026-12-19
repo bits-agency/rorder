@@ -55,11 +55,15 @@ describe('Checkpoint 3: Full End-to-End Pilot Simulation Test', () => {
     expect(tenantRow.delivery_mode).toBe('zones'); // Default before configuration
     tenantSlug = tenantRow.slug;
 
-    // Allow async fire-and-forget welcome email logger to complete
-    await new Promise((r) => setTimeout(r, 25));
-    const emailRes = await handlers.listEmailLogs({ role: 'super_admin' }, {});
-    expect(emailRes.ok).toBe(true);
-    const welcomeLog = emailRes.logs.find((l) => l.recipient === ownerEmail && l.template === 'welcome');
+    // Allow async fire-and-forget welcome email logger to complete (poll up to 1s under CI load)
+    let welcomeLog;
+    for (let i = 0; i < 40; i++) {
+      const emailRes = await handlers.listEmailLogs({ role: 'super_admin' }, {});
+      expect(emailRes.ok).toBe(true);
+      welcomeLog = emailRes.logs.find((l) => l.recipient === ownerEmail && l.template === 'welcome');
+      if (welcomeLog) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
     expect(welcomeLog).toBeDefined();
     expect(welcomeLog.subject).toContain('is live');
   });
