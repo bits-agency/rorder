@@ -197,7 +197,7 @@ export default function ItemEditor({ item, categories, onCreateCategory, onSave,
                   <div className="row-wrap" style={{ gap: 8 }}>
                     <input className="input" style={{ flex: '1 1 160px', minWidth: 0 }} aria-label="Group name" placeholder="Group name, e.g. Pick a protein" value={g.name} onChange={(e) => updateGroup(gi, { name: e.target.value })} />
                     <label className="row-wrap" style={{ flexWrap: 'nowrap', whiteSpace: 'nowrap', fontSize: '0.8rem' }} title="Checked: customer must pick 1 option. Unchecked: customer can add multiple extras.">
-                      <input type="checkbox" checked={g.required} onChange={(e) => updateGroup(gi, { required: e.target.checked })} /> {g.required ? 'Required (pick 1)' : 'Optional (pick any)'}
+                      <input type="checkbox" checked={g.required} onChange={(e) => updateGroup(gi, { required: e.target.checked })} /> Required{g.required ? ' (pick 1)' : ''}
                     </label>
                     <button type="button" className="icon-btn" aria-label="Remove group" onClick={() => setDraft((d) => ({ ...d, modifierGroups: d.modifierGroups.filter((_, i) => i !== gi) }))}><Trash2 size={16} /></button>
                   </div>
