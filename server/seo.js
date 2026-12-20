@@ -444,6 +444,75 @@ export function injectSeoIntoHtml(html, seoHeadHtml) {
   return html.replace(/<!--SEO_HEAD-->[\s\S]*?<!--\/SEO_HEAD-->/, `<!--SEO_HEAD-->\n    ${seoHeadHtml}\n    <!--/SEO_HEAD-->`);
 }
 
+export function optimizePwaIcon(rawUrl, size = 192, baseUrl = getBaseUrl()) {
+  const fallback = size >= 512 ? `${baseUrl}/icon-512.png` : size === 180 ? `${baseUrl}/apple-touch-icon.png` : `${baseUrl}/icon-192.png`;
+  if (!rawUrl || typeof rawUrl !== 'string') return fallback;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return fallback;
+  if (trimmed.includes('res.cloudinary.com') && trimmed.includes('/image/upload/')) {
+    return trimmed.replace(
+      '/image/upload/',
+      `/image/upload/c_fill,w_${size},h_${size},g_auto,q_auto:good,f_png/`
+    );
+  }
+  if (trimmed.startsWith('https://') || trimmed.startsWith('/')) return trimmed;
+  return fallback;
+}
+
+export function buildTenantManifest(tenant, baseUrl = getBaseUrl()) {
+  const slug = encodeURIComponent(tenant.slug);
+  const name = String(tenant.name || 'Restaurant').trim();
+  const shortName = name.length > 18 ? `${name.slice(0, 17).trim()}…` : name;
+  const themeColor = /^#[0-9a-f]{6}$/i.test(String(tenant.brand_color || tenant.brandColor || ''))
+    ? String(tenant.brand_color || tenant.brandColor)
+    : '#f97316';
+  const rawLogo = tenant.logo || '';
+  const icon192 = optimizePwaIcon(rawLogo, 192, baseUrl);
+  const icon512 = optimizePwaIcon(rawLogo, 512, baseUrl);
+
+  const icons = rawLogo
+    ? [
+        { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any' },
+      ]
+    : [
+        { src: `${baseUrl}/icon-192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: `${baseUrl}/icon-512.png`, sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: `${baseUrl}/icon-maskable-512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ];
+
+  return {
+    id: `/${slug}`,
+    name,
+    short_name: shortName,
+    description: tenant.tagline || `Order directly from ${name}${tenant.city ? ` in ${tenant.city}` : ''}.`,
+    start_url: `/${slug}`,
+    scope: `/${slug}`,
+    display: 'standalone',
+    orientation: 'any',
+    background_color: '#fffdfb',
+    theme_color: themeColor,
+    icons,
+  };
+}
+
+export function injectTenantPwaMeta(html, tenant, baseUrl = getBaseUrl()) {
+  if (!tenant?.slug) return html;
+  const slug = encodeURIComponent(tenant.slug);
+  const name = escapeAttr(tenant.name || 'Restaurant');
+  const themeColor = /^#[0-9a-f]{6}$/i.test(String(tenant.brand_color || tenant.brandColor || ''))
+    ? String(tenant.brand_color || tenant.brandColor)
+    : '#f97316';
+  const appleIcon = escapeAttr(optimizePwaIcon(tenant.logo || '', 180, baseUrl));
+  const manifestHref = `/api/manifest/${slug}.webmanifest`;
+
+  return html
+    .replace(/<meta name="apple-mobile-web-app-title" content="[^"]*"\s*\/?>/, `<meta name="apple-mobile-web-app-title" content="${name}" />`)
+    .replace(/<link rel="apple-touch-icon" sizes="180x180" href="[^"]*"\s*\/?>/, `<link rel="apple-touch-icon" sizes="180x180" href="${appleIcon}" />`)
+    .replace(/<link rel="manifest" href="[^"]*"\s*\/?>/, `<link rel="manifest" href="${manifestHref}" />`)
+    .replace(/<meta name="theme-color" content="[^"]*"\s*\/?>/, `<meta name="theme-color" content="${escapeAttr(themeColor)}" />`);
+}
+
 export async function buildSitemapXml(db) {
   const baseUrl = getBaseUrl();
   const today = new Date().toISOString().slice(0, 10);

@@ -8,7 +8,7 @@ import * as handlers from './handlers.js';
 import { verifyPaystackWebhook } from './paystack.js';
 import { getUploadsDir, uploadImage } from './cloudinary.js';
 import { db, withTransaction } from './db.js';
-import { buildSeoHead, buildSitemapXml, injectSeoIntoHtml, resolveSpaStatus } from './seo.js';
+import { buildSeoHead, buildSitemapXml, buildTenantManifest, injectSeoIntoHtml, injectTenantPwaMeta, resolveSpaStatus } from './seo.js';
 import { isValidTenantSlug } from '../src/utils/slugs.js';
 import { detectTenantHost } from '../src/utils/domain.js';
 
@@ -564,6 +564,31 @@ export function createAppServer() {
       return;
     }
 
+    // Dynamic per-restaurant Web App Manifest so customers install the restaurant itself (not Roder)
+    if (req.method === 'GET' && url.pathname.startsWith('/api/manifest/') && url.pathname.endsWith('.webmanifest')) {
+      const slugRaw = decodeURIComponent(url.pathname.slice('/api/manifest/'.length, -'.webmanifest'.length)).toLowerCase();
+      if (!isValidTenantSlug(slugRaw)) {
+        res.writeHead(404).end('Not found');
+        return;
+      }
+      try {
+        const tenant = await db.prepare("SELECT slug, name, city, tagline, brand_color, logo FROM tenants WHERE lower(slug) = ? AND status = 'active' LIMIT 1").get(slugRaw);
+        if (!tenant) {
+          res.writeHead(404).end('Not found');
+          return;
+        }
+        const manifest = buildTenantManifest(tenant);
+        res.writeHead(200, {
+          'Content-Type': 'application/manifest+json; charset=utf-8',
+          'Cache-Control': 'public, max-age=300',
+        });
+        res.end(JSON.stringify(manifest));
+      } catch {
+        res.writeHead(500).end('Error');
+      }
+      return;
+    }
+
     // Serve uploaded images safely from UPLOADS_DIR
     if (url.pathname.startsWith('/uploads/') && req.method === 'GET') {
       try {
@@ -623,7 +648,16 @@ export function createAppServer() {
           const statusCode = await resolveSpaStatus({ pathname: url.pathname, isTenantHost, db });
           const rawHtml = readFileSync(indexPath, 'utf8');
           const seoHead = await buildSeoHead({ pathname: url.pathname, db, statusCode });
-          const rendered = injectSeoIntoHtml(rawHtml, seoHead);
+          let rendered = injectSeoIntoHtml(rawHtml, seoHead);
+          // Inject restaurant-specific PWA manifest, icon, and title on storefront routes so Add to Home Screen installs the restaurant directly
+          const firstSeg = url.pathname.replace(/^\/+/, '').split('/')[0].toLowerCase();
+          const secondSeg = (url.pathname.replace(/^\/+/, '').split('/')[1] || '').toLowerCase();
+          if (firstSeg && secondSeg !== 'staff' && isValidTenantSlug(firstSeg)) {
+            const pwaTenant = await db.prepare("SELECT slug, name, city, tagline, brand_color, logo FROM tenants WHERE lower(slug) = ? AND status = 'active' LIMIT 1").get(firstSeg);
+            if (pwaTenant) {
+              rendered = injectTenantPwaMeta(rendered, pwaTenant);
+            }
+          }
           res.writeHead(statusCode, {
             'Content-Type': 'text/html; charset=utf-8',
             'Cache-Control': 'public, max-age=0, must-revalidate',

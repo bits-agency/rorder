@@ -47,9 +47,9 @@ export function useOnline() {
   return online;
 }
 
-// Sets the browser tab title, theme colour, favicon, canonical link, and meta description.
+// Sets the browser tab title, theme colour, favicon, canonical link, manifest, and meta description.
 export function useDocumentMeta(title, themeColor, favicon, seo = {}) {
-  const { description, canonical } = seo || {};
+  const { description, canonical, manifestUrl, appTitle } = seo || {};
   useEffect(() => {
     const previous = document.title;
     if (title) document.title = title;
@@ -61,6 +61,21 @@ export function useDocumentMeta(title, themeColor, favicon, seo = {}) {
     const descMeta = document.querySelector('meta[name="description"]');
     const previousDesc = descMeta?.getAttribute('content');
     if (description && descMeta) descMeta.setAttribute('content', description);
+
+    const appTitleMeta = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+    const previousAppTitle = appTitleMeta?.getAttribute('content');
+    if (appTitle && appTitleMeta) appTitleMeta.setAttribute('content', appTitle);
+
+    let manifestLink = document.querySelector('link[rel="manifest"]');
+    const previousManifest = manifestLink?.getAttribute('href');
+    if (manifestUrl) {
+      if (!manifestLink) {
+        manifestLink = document.createElement('link');
+        manifestLink.rel = 'manifest';
+        document.head.appendChild(manifestLink);
+      }
+      manifestLink.href = manifestUrl;
+    }
 
     let canonicalLink = document.querySelector('link[rel="canonical"]');
     const previousCanonical = canonicalLink?.getAttribute('href');
@@ -82,10 +97,12 @@ export function useDocumentMeta(title, themeColor, favicon, seo = {}) {
       document.title = previous;
       if (meta && previousColor) meta.setAttribute('content', previousColor);
       if (descMeta && previousDesc) descMeta.setAttribute('content', previousDesc);
+      if (appTitleMeta && previousAppTitle) appTitleMeta.setAttribute('content', previousAppTitle);
+      if (manifestLink && previousManifest) manifestLink.href = previousManifest;
       if (canonicalLink && previousCanonical) canonicalLink.href = previousCanonical;
       updateFavicon(previousIcon);
     };
-  }, [title, themeColor, favicon, description, canonical]);
+  }, [title, themeColor, favicon, description, canonical, manifestUrl, appTitle]);
 }
 
 // localStorage-backed state for things that belong to this device (cart, saved details).

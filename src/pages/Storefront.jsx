@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router-dom';
 import { ChevronDown, ChevronUp, Clock, CreditCard, LayoutGrid, MapPin, MessageCircle, Minus, Package, Plus, Receipt, Search, ShoppingBag, Truck } from 'lucide-react';
 import AppShell from '../components/AppShell';
+import InstallAppBanner from '../components/InstallAppBanner';
 import ItemModal from '../components/ItemModal';
 import MyOrders from '../components/MyOrders';
 import OtpModal from '../components/OtpModal';
@@ -24,7 +25,10 @@ export default function Storefront() {
   const base = basePath ?? `/${tenant.slug}`;
   const navigate = useNavigate();
   const railRef = useRef(null);
-  useDocumentMeta(`${tenant.name} · Order online`, tenant.brandColor, tenant.logo);
+  useDocumentMeta(`${tenant.name} · Order online`, tenant.brandColor, tenant.logo, {
+    manifestUrl: `/api/manifest/${encodeURIComponent(tenant.slug)}.webmanifest`,
+    appTitle: tenant.name,
+  });
 
   const menu = useQuery('getMenu', { tenantId: tenant.id });
   const items = useMemo(() => menu.data?.items ?? [], [menu.data]);
@@ -351,6 +355,8 @@ export default function Storefront() {
           </div>
         </div>
       </section>
+
+      <InstallAppBanner tenant={tenant} />
 
       {menu.loading ? (
         <div className="dish-grid" aria-busy="true">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} height={250} radius={18} />)}</div>

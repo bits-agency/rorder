@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  AlertCircle, CheckCircle2, CreditCard, ExternalLink, LayoutGrid, LogOut, Mail, MessageCircle,
-  Phone, Plus, RefreshCw, Search, Send, ShieldCheck, Trash2, Users
+  AlertCircle, CheckCircle2, Clock, CreditCard, ExternalLink, Eye, LayoutGrid, LogOut, Mail, MapPin, MessageCircle,
+  Phone, Plus, RefreshCw, Search, Send, ShieldCheck, Store, Trash2, Users, X
 } from 'lucide-react';
 import AppShell from '../components/AppShell';
 import Modal from '../components/Modal';
@@ -12,8 +12,10 @@ import { ErrorState } from '../components/QueryState';
 import { subscribeRealtimeChannel } from '../api/db';
 import { brandTokens } from '../utils/color';
 import { useMutation, useQuery, useSession } from '../api/react';
-import { formatNaira } from '../utils/pricing';
+import { formatNaira, waNumber } from '../utils/pricing';
 import { timeAgo } from '../utils/orders';
+import { DAYS, DAY_LABELS } from '../data/tenants';
+import { formatClock } from '../utils/hours';
 import { useDocumentMeta, useNoIndex } from '../utils/hooks';
 import { PLANS, BILLING_CYCLES, getPlanPrice } from '../data/plans';
 import {
@@ -67,6 +69,7 @@ export default function PlatformDashboard() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [planFilter, setPlanFilter] = useState('all');
   const [planModalTenant, setPlanModalTenant] = useState(null);
+  const [detailRow, setDetailRow] = useState(null);
   const [deleteModalTenant, setDeleteModalTenant] = useState(null);
   const [deleteConfirmSlug, setDeleteConfirmSlug] = useState('');
   const [selectedCycle, setSelectedCycle] = useState('monthly');
@@ -446,7 +449,22 @@ export default function PlatformDashboard() {
                       return (
                         <tr key={t.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                           <td style={{ padding: '12px 10px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <button
+                              type="button"
+                              onClick={() => setDetailRow(r)}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 10,
+                                background: 'none',
+                                border: 'none',
+                                padding: 0,
+                                textAlign: 'left',
+                                cursor: 'pointer',
+                                color: 'inherit',
+                              }}
+                              title={`View full details for ${t.name}`}
+                            >
                               <div
                                 style={{
                                   width: 34,
@@ -459,17 +477,18 @@ export default function PlatformDashboard() {
                                   color: brandTokens(t.brandColor).ink,
                                   fontWeight: 700,
                                   fontSize: '0.82rem',
+                                  flexShrink: 0,
                                 }}
                               >
                                 {t.name.slice(0, 2).toUpperCase()}
                               </div>
                               <div>
-                                <b>{t.name}</b>
+                                <b style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>{t.name}</b>
                                 <span className="tiny muted" style={{ display: 'block' }}>
                                   {t.city} · /{t.slug}
                                 </span>
                               </div>
-                            </div>
+                            </button>
                           </td>
 
                           <td style={{ padding: '10px' }}>
@@ -519,6 +538,15 @@ export default function PlatformDashboard() {
 
                           <td style={{ padding: '10px', textAlign: 'right' }}>
                             <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-xs"
+                                onClick={() => setDetailRow(r)}
+                                title={`View full details for ${t.name}`}
+                              >
+                                <Eye size={13} /> Details
+                              </button>
+
                               <a
                                 href={`/${t.slug}`}
                                 target="_blank"
@@ -1474,6 +1502,43 @@ export default function PlatformDashboard() {
         </Modal>
       )}
 
+      {/* Restaurant Detail Modal */}
+      {detailRow && (
+        <RestaurantDetailModal
+          row={detailRow}
+          role={role}
+          onClose={() => setDetailRow(null)}
+          onOpenConsole={(slug) => {
+            setDetailRow(null);
+            navigate(`/staff/${slug}/orders`);
+          }}
+          onChangePlan={(t) => {
+            setDetailRow(null);
+            setPlanModalTenant(t);
+            setSelectedCycle('monthly');
+          }}
+          onRecordPayment={(t) => {
+            setDetailRow(null);
+            setSubModalTenant(t);
+            const plan = t.plan === 'enterprise' ? 'enterprise' : 'growth';
+            setSubForm({ plan, cycle: 'monthly', amount: getPlanPrice(plan, 'monthly'), reference: '', paymentMethod: 'bank_transfer', note: '' });
+          }}
+          onToggleStatus={async (r) => {
+            await toggleStatus(r);
+            setDetailRow(null);
+          }}
+          onReviewKyc={async (t, nextStatus) => {
+            await handleReviewKyc(t, nextStatus);
+            setDetailRow(null);
+          }}
+          onDelete={(t) => {
+            setDetailRow(null);
+            setDeleteModalTenant(t);
+            setDeleteConfirmSlug('');
+          }}
+        />
+      )}
+
       {/* Record Manual Bank Transfer Modal */}
       {subModalTenant && (
         <Modal label="Record Bank Transfer" onClose={() => setSubModalTenant(null)} width={480}>
@@ -1666,5 +1731,268 @@ function QuickCreateForm({ onClose, onDone }) {
         <button className="btn btn-primary" disabled={pending}>{pending ? 'Creating…' : 'Create restaurant'}</button>
       </div>
     </form>
+  );
+}
+
+function RestaurantDetailModal({
+  row,
+  role,
+  onClose,
+  onOpenConsole,
+  onChangePlan,
+  onRecordPayment,
+  onToggleStatus,
+  onReviewKyc,
+  onDelete,
+}) {
+  const baseTenant = row.tenant;
+  const adminQuery = useQuery('getTenantAdmin', { tenantId: baseTenant.id });
+  const teamQuery = useQuery('listTeam', { tenantId: baseTenant.id });
+
+  const t = adminQuery.data?.tenant || baseTenant;
+  const staffList = teamQuery.data?.staff || [];
+  const isSuspended = t.status === 'suspended';
+  const currentPlan = PLANS.find((p) => p.id === (t.plan || 'free')) || PLANS[0];
+  const deliveryModeLabel =
+    t.deliveryMode === 'pay_rider'
+      ? 'Pay rider on arrival'
+      : t.deliveryMode === 'free'
+        ? 'Free delivery'
+        : `Zones (${(t.zones || []).length || 'flat fee'})`;
+
+  return (
+    <Modal label={`${t.name} details`} onClose={onClose} width={720}>
+      <button type="button" className="icon-btn close-btn" onClick={onClose} aria-label="Close">
+        <X size={18} />
+      </button>
+
+      <div className="sheet-body" style={{ display: 'grid', gap: 18 }}>
+        {/* Header */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', paddingRight: 36 }}>
+          {t.logo ? (
+            <img
+              src={t.logo}
+              alt={t.name}
+              style={{ width: 52, height: 52, borderRadius: 12, objectFit: 'cover', border: '1px solid var(--line)' }}
+            />
+          ) : (
+            <div
+              style={{
+                width: 52,
+                height: 52,
+                borderRadius: 12,
+                background: t.brandColor || '#f97316',
+                color: brandTokens(t.brandColor).ink,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontWeight: 800,
+                fontSize: '1.1rem',
+              }}
+            >
+              {t.name.slice(0, 2).toUpperCase()}
+            </div>
+          )}
+          <div style={{ flex: 1, minWidth: 180 }}>
+            <h2 style={{ margin: 0, fontSize: '1.25rem' }}>{t.name}</h2>
+            <p className="tiny muted" style={{ margin: '3px 0 0' }}>
+              {t.city} · <code>/{t.slug}</code>{t.code ? ` · Code: ${t.code}` : ''}
+            </p>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+              <span className={`chip ${isSuspended ? 'chip-err' : t.acceptingOrders ? 'chip-ok' : ''}`}>
+                {isSuspended ? 'Suspended' : t.acceptingOrders ? 'Live & Accepting Orders' : 'Not live yet'}
+              </span>
+              <span className="chip chip-brand">{currentPlan.name}</span>
+              <span className={`chip ${t.kycStatus === 'verified' ? 'chip-ok' : t.kycStatus === 'pending_review' ? 'chip-warn' : ''}`}>
+                KYC: {t.kycStatus || 'unverified'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Metrics Strip */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10 }}>
+          <div className="card card-cream" style={{ padding: 12, boxShadow: 'none' }}>
+            <small className="tiny muted">Total Orders</small>
+            <div style={{ fontSize: '1.15rem', fontWeight: 700, marginTop: 2 }}>{row.totalOrders}</div>
+            {currentPlan.orderCap !== Infinity && <span className="tiny muted">cap: {currentPlan.orderCap}</span>}
+          </div>
+          <div className="card card-cream" style={{ padding: 12, boxShadow: 'none' }}>
+            <small className="tiny muted">30d Sales Volume</small>
+            <div style={{ fontSize: '1.15rem', fontWeight: 700, marginTop: 2 }}>{formatNaira(row.sales30d)}</div>
+            <span className="tiny muted">{row.liveOrders} live right now</span>
+          </div>
+          <div className="card card-cream" style={{ padding: 12, boxShadow: 'none' }}>
+            <small className="tiny muted">Menu &amp; Team</small>
+            <div style={{ fontSize: '1.15rem', fontWeight: 700, marginTop: 2 }}>{row.menuItems} dishes</div>
+            <span className="tiny muted">{row.staff} staff · {(t.riders || []).length} riders</span>
+          </div>
+          <div className="card card-cream" style={{ padding: 12, boxShadow: 'none' }}>
+            <small className="tiny muted">Last Order</small>
+            <div style={{ fontSize: '0.95rem', fontWeight: 700, marginTop: 4 }}>
+              {row.lastOrderAt ? timeAgo(row.lastOrderAt) : 'No orders yet'}
+            </div>
+            <span className="tiny muted">
+              Renews: {baseTenant.subscriptionRenewsAt ? new Date(baseTenant.subscriptionRenewsAt).toLocaleDateString() : 'N/A'}
+            </span>
+          </div>
+        </div>
+
+        {adminQuery.loading ? (
+          <Skeleton height={160} radius={12} />
+        ) : (
+          <>
+            {/* Contact & Storefront */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
+              <div className="card" style={{ padding: 14, boxShadow: 'none', border: '1px solid var(--line)', display: 'grid', gap: 8 }}>
+                <b style={{ fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <MapPin size={15} /> Contact &amp; Location
+                </b>
+                <div className="tiny" style={{ display: 'grid', gap: 6 }}>
+                  <div><span className="muted">Address:</span> {t.address || 'Not set'}</div>
+                  <div>
+                    <span className="muted">Phone:</span>{' '}
+                    {t.phone ? <a href={`tel:${t.phone.replace(/\s/g, '')}`} style={{ textDecoration: 'underline' }}>{t.phone}</a> : 'Not set'}
+                  </div>
+                  <div>
+                    <span className="muted">WhatsApp:</span>{' '}
+                    {t.whatsapp ? (
+                      <a href={`https://wa.me/${waNumber(t.whatsapp)}`} target="_blank" rel="noreferrer" style={{ textDecoration: 'underline', color: '#15803d' }}>
+                        {t.whatsapp} (Open chat)
+                      </a>
+                    ) : 'Not set'}
+                  </div>
+                  {t.customDomain && <div><span className="muted">Custom Domain:</span> <code>{t.customDomain}</code></div>}
+                  {(t.instagram || t.tiktok) && (
+                    <div>
+                      <span className="muted">Socials:</span> {[t.instagram && `IG: ${t.instagram}`, t.tiktok && `TikTok: ${t.tiktok}`].filter(Boolean).join(' · ')}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Payments & Delivery */}
+              <div className="card" style={{ padding: 14, boxShadow: 'none', border: '1px solid var(--line)', display: 'grid', gap: 8 }}>
+                <b style={{ fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <CreditCard size={15} /> Bank, Delivery &amp; Safety
+                </b>
+                <div className="tiny" style={{ display: 'grid', gap: 6 }}>
+                  <div>
+                    <span className="muted">Bank:</span>{' '}
+                    {t.bank?.accountNumber
+                      ? `${t.bank.bankName} · ${t.bank.accountNumber} (${t.bank.accountName})`
+                      : 'Not configured'}
+                  </div>
+                  <div><span className="muted">Delivery Mode:</span> {deliveryModeLabel}</div>
+                  <div>
+                    <span className="muted">VAT / Min Order / COD Cap:</span>{' '}
+                    {((t.vatRate || 0) * 100).toFixed(1)}% · {formatNaira(t.minOrder || 0)} · {t.codCap ? formatNaira(t.codCap) : 'No cap'}
+                  </div>
+                  <div>
+                    <span className="muted">Order Controls:</span>{' '}
+                    {[
+                      t.waitForTransferBeforeRing ? 'Wait for transfer before bell' : 'Ring immediately',
+                      t.requireDeliveryOtp ? '4-digit PIN required' : 'PIN optional',
+                      t.paystackTransferEnabled ? 'Paystack auto-verify ON' : null,
+                    ].filter(Boolean).join(' · ')}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* KYC Verification */}
+            {t.kyc && (
+              <div className="card" style={{ padding: 14, boxShadow: 'none', border: '1px solid var(--line)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <div className="tiny" style={{ display: 'grid', gap: 4 }}>
+                  <b style={{ fontSize: '0.9rem' }}>Identity &amp; KYC</b>
+                  <div>
+                    <span className="muted">Owner:</span> {t.kyc.ownerName || '—'} · <span className="muted">NIN:</span> {t.kyc.ninMasked || '—'}
+                    {t.kyc.cacNumber ? ` · CAC: ${t.kyc.cacNumber}` : ''}
+                  </div>
+                </div>
+                {canOnboardOrBill(role) && t.kycStatus === 'pending_review' && (
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button type="button" className="btn btn-primary btn-xs" onClick={() => onReviewKyc(t, 'verified')}>Approve KYC</button>
+                    <button type="button" className="btn btn-outline btn-xs" style={{ color: '#dc2626' }} onClick={() => onReviewKyc(t, 'rejected')}>Reject</button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Staff Accounts */}
+            <div className="card" style={{ padding: 14, boxShadow: 'none', border: '1px solid var(--line)', display: 'grid', gap: 8 }}>
+              <b style={{ fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Users size={15} /> Staff Accounts ({staffList.length})
+              </b>
+              {teamQuery.loading ? (
+                <Skeleton height={44} radius={8} />
+              ) : staffList.length === 0 ? (
+                <p className="tiny muted" style={{ margin: 0 }}>No staff accounts found.</p>
+              ) : (
+                <div style={{ display: 'grid', gap: 6 }}>
+                  {staffList.map((s) => (
+                    <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: '0.82rem', padding: '6px 8px', background: '#f8fafc', borderRadius: 8 }}>
+                      <div>
+                        <b>{s.name}</b> <span className="muted">({s.email})</span>
+                      </div>
+                      <span className="chip" style={{ fontSize: '0.72rem', textTransform: 'capitalize' }}>
+                        {s.role}{s.active ? '' : ' · inactive'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Opening Hours */}
+            <div className="card" style={{ padding: 14, boxShadow: 'none', border: '1px solid var(--line)', display: 'grid', gap: 8 }}>
+              <b style={{ fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Clock size={15} /> Opening Hours
+              </b>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 6, fontSize: '0.8rem' }}>
+                {DAYS.map((d) => {
+                  const w = t.hours?.[d] || { open: '09:00', close: '22:00', closed: false };
+                  return (
+                    <div key={d} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 8px', borderRadius: 6, background: '#f8fafc' }}>
+                      <span className="muted">{DAY_LABELS[d].slice(0, 3)}</span>
+                      <b>{w.closed ? 'Closed' : `${formatClock(w.open)} – ${formatClock(w.close)}`}</b>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Footer Quick Actions */}
+      <div className="sheet-foot" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <a href={`/${t.slug}`} target="_blank" rel="noreferrer" className="btn btn-outline btn-sm">
+          <ExternalLink size={14} /> Storefront
+        </a>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => onOpenConsole(t.slug)}>
+          <Store size={14} /> Open Console
+        </button>
+        {canOnboardOrBill(role) && (
+          <>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => onChangePlan(t)}>Change Plan</button>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => onRecordPayment(t)}>Record Payment</button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              style={isSuspended ? {} : { color: '#dc2626' }}
+              onClick={() => onToggleStatus(row)}
+            >
+              {isSuspended ? 'Reactivate' : 'Suspend'}
+            </button>
+          </>
+        )}
+        {isSuperAdmin(role) && (
+          <button type="button" className="btn btn-danger btn-sm" onClick={() => onDelete(t)}>
+            <Trash2 size={14} /> Delete
+          </button>
+        )}
+      </div>
+    </Modal>
   );
 }
