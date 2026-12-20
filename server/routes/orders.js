@@ -1,6 +1,7 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { db, withTransaction } from '../db.js';
 import { realtime } from '../realtime.js';
+import { notifyTenantNewOrder } from '../push.js';
 import { createPaystackBankTransferCharge, verifyPaystackTransaction, initializePaystackPayment } from '../paystack.js';
 import { openStatus } from '../../src/utils/hours.js';
 import { checkAction, isClosed } from '../../src/utils/orders.js';
@@ -16,7 +17,7 @@ export async function placeOrder({ tenantId, draft, idempotencyKey = null, clien
   if (rl.limited) {
     return fail('RATE_LIMITED', 'Too many orders placed from this network. Please wait a few minutes.');
   }
-  return withTransaction(async () => {
+  const result = await withTransaction(async () => {
     const now = Date.now();
     const tenant = await db.prepare('SELECT * FROM tenants WHERE id = ?').get(tenantId);
     if (!tenant) return fail('NOT_FOUND', 'Restaurant not found.');
@@ -230,8 +231,16 @@ export async function placeOrder({ tenantId, draft, idempotencyKey = null, clien
     }
     realtime.publish(`order:${token}`, { event: 'order.changed', orderId, token });
 
-    return ok({ order });
+    return ok({ order, _notify: initialStatus !== 'awaiting_payment' });
   });
+
+  if (result.ok && result._notify && result.order) {
+    notifyTenantNewOrder(tenantId, result.order).catch(() => {});
+  }
+  if (result.ok) {
+    delete result._notify;
+  }
+  return result;
 }
 
 export async function getOrderByToken(token) {
@@ -296,12 +305,16 @@ export async function cancelByCustomer(token) {
 
     realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
     realtime.publish(`order:${token}`, { event: 'order.changed', orderId: o.id, token });
+    if (promoted) {
+      const updated = await formatOrder(await db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id));
+      notifyTenantNewOrder(o.tenant_id, updated).catch(() => {});
+    }
     return ok();
   });
 }
 
 export async function markTransferSent({ token, note }) {
-  return withTransaction(async () => {
+  const result = await withTransaction(async () => {
     const o = await db.prepare('SELECT * FROM orders WHERE token = ?').get(token);
     if (!o) return fail('NOT_FOUND', 'Order not found.');
     if (o.payment_method !== 'transfer' || o.payment_status !== 'unpaid' || isClosed({ status: o.status })) {
@@ -331,8 +344,18 @@ export async function markTransferSent({ token, note }) {
 
     realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
     realtime.publish(`order:${token}`, { event: 'order.changed', orderId: o.id, token });
-    return ok();
+    const updated = promoted ? await formatOrder(await db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)) : null;
+    return ok({ _notifyTenantId: promoted ? o.tenant_id : null, _notifyOrder: updated });
   });
+
+  if (result.ok && result._notifyTenantId && result._notifyOrder) {
+    notifyTenantNewOrder(result._notifyTenantId, result._notifyOrder).catch(() => {});
+  }
+  if (result.ok) {
+    delete result._notifyTenantId;
+    delete result._notifyOrder;
+  }
+  return result;
 }
 
 export async function confirmDeliveryByCustomer(token) {
@@ -600,7 +623,9 @@ export async function verifyPayment({ orderToken, reference }) {
     if (current.payment_status === 'paid') return ok({ paid: true });
 
     const now = Date.now();
+    let promoted = false;
     if (current.status === 'awaiting_payment') {
+      promoted = true;
       await db.prepare("UPDATE orders SET payment_status = 'paid', payment_reference = ?, status = 'placed', created_at = ? WHERE id = ? AND payment_status != 'paid'")
         .run(cleanRef, now, current.id);
       await db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'status', 'placed', 'Order placed (Card payment verified via Paystack)', 'paystack', ?)")
@@ -613,11 +638,15 @@ export async function verifyPayment({ orderToken, reference }) {
           .run(current.id, current.status, now);
       }
     }
-    return ok({ paid: true });
+    return ok({ paid: true, promoted });
   });
 
   if (!outcome.ok) return outcome;
   realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
+  if (outcome.promoted) {
+    const updated = await formatOrder(await db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id));
+    if (updated) notifyTenantNewOrder(o.tenant_id, updated).catch(() => {});
+  }
   realtime.publish(`order:${o.token}`, { event: 'order.changed', orderId: o.id, token: o.token });
   return outcome;
 }

@@ -523,6 +523,32 @@ const MIGRATIONS = [
       ALTER TABLE tenants ADD COLUMN IF NOT EXISTS wait_for_transfer_before_ring INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    id: 4,
+    name: 'web_push_and_order_email_alerts',
+    sql: `
+      CREATE TABLE IF NOT EXISTS platform_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        staff_id TEXT NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        user_agent TEXT NOT NULL DEFAULT '',
+        created_at BIGINT NOT NULL,
+        last_used_at BIGINT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_push_subs_tenant ON push_subscriptions(tenant_id);
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS order_email_alerts INTEGER NOT NULL DEFAULT 1;
+    `,
+  },
 ];
 
 let initPromise = null;

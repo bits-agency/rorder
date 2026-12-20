@@ -483,6 +483,10 @@ export function createAppServer() {
           res.setHeader('Set-Cookie', 'rorder_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
         }
         else if (action === 'getSession') result = handlers.getSession(actor);
+        else if (action === 'getPushConfig') result = handlers.getPushConfig(actor);
+        else if (action === 'subscribePush') result = handlers.subscribePush(actor, { ...args, userAgent: req.headers['user-agent'] || '' });
+        else if (action === 'unsubscribePush') result = handlers.unsubscribePush(actor, args);
+        else if (action === 'sendTestPush') result = handlers.sendTestPush(actor, args);
         else if (action === 'listTeam') result = handlers.listTeam(actor, args);
         else if (action === 'inviteStaff') result = handlers.inviteStaff(actor, args);
         else if (action === 'updateStaff') result = handlers.updateStaff(actor, args);

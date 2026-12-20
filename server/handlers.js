@@ -21,6 +21,13 @@ export {
 } from './routes/auth.js';
 
 export {
+  getPushConfig,
+  subscribePush,
+  unsubscribePush,
+  sendTestPush,
+} from './push.js';
+
+export {
   DEFAULT_WEEKLY_HOURS,
   getTenantAdmin,
   getTenantBySlug,
