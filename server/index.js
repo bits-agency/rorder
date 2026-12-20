@@ -453,6 +453,7 @@ export function createAppServer() {
         else if (action === 'saveCategory') result = handlers.saveCategory(actor, args);
         else if (action === 'deleteCategory') result = handlers.deleteCategory(actor, args);
         else if (action === 'placeOrder') result = handlers.placeOrder({ ...args, idempotencyKey, clientIp });
+        else if (action === 'recordWalkInSale') result = handlers.recordWalkInSale(actor, args);
         else if (action === 'getOrderByToken') result = handlers.getOrderByToken(args.token);
         else if (action === 'getOrdersByTokens') result = handlers.getOrdersByTokens(args.tokens);
         else if (action === 'lookupOrder') result = handlers.lookupOrder({ ...args, clientIp });

@@ -5,7 +5,7 @@ import { useFeedback } from './feedback';
 import { uploadResizedImage } from '../utils/image';
 
 const blank = (categoryId) => ({
-  name: '', description: '', categoryId, price: '', prepTime: '5-10 min',
+  name: '', description: '', categoryId, price: '', stockQty: '', prepTime: '5-10 min',
   prepType: 'ready_to_serve', image: '', isFeatured: false, modifierGroups: []
 });
 
@@ -19,6 +19,7 @@ export default function ItemEditor({ item, categories, onCreateCategory, onSave,
           ...item,
           prepType: item.prepType || 'ready_to_serve',
           price: String(item.price),
+          stockQty: item.stockQty === null || item.stockQty === undefined ? '' : String(item.stockQty),
           modifierGroups: item.modifierGroups.map((g) => ({ ...g, options: g.options.map((o) => ({ ...o, price: String(o.price) })) }))
         }
       : blank(categories[0]?.id ?? ''),
@@ -58,6 +59,7 @@ export default function ItemEditor({ item, categories, onCreateCategory, onSave,
     const result = await onSave({
       ...draft,
       price: draft.price === '' ? NaN : Number(draft.price),
+      stockQty: draft.stockQty === '' || draft.stockQty === null || draft.stockQty === undefined ? null : Number(draft.stockQty),
       modifierGroups: draft.modifierGroups.map((g) => ({
         ...g,
         options: g.options.map((o) => ({
@@ -97,6 +99,8 @@ export default function ItemEditor({ item, categories, onCreateCategory, onSave,
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10 }}>
                 <label className="field"><span>Price (₦)</span>
                   <input className="input" type="number" min="1" step="1" inputMode="numeric" value={draft.price} onChange={set('price')} aria-invalid={!!errors.price} />{fieldError('price')}</label>
+                <label className="field"><span>Daily stock <small className="muted">(optional)</small></span>
+                  <input className="input" type="number" min="0" step="1" inputMode="numeric" placeholder="Unlimited" value={draft.stockQty} onChange={set('stockQty')} aria-invalid={!!errors.stockQty} />{fieldError('stockQty')}</label>
                 <label className="field"><span>Prep time</span>
                   <input className="input" value={draft.prepTime} onChange={set('prepTime')} placeholder={draft.prepType === 'made_to_order' ? '30 min' : '5-10 min'} /></label>
               </div>

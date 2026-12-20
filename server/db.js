@@ -549,6 +549,13 @@ const MIGRATIONS = [
       ALTER TABLE tenants ADD COLUMN IF NOT EXISTS order_email_alerts INTEGER NOT NULL DEFAULT 1;
     `,
   },
+  {
+    id: 5,
+    name: 'item_stock_qty',
+    sql: `
+      ALTER TABLE items ADD COLUMN IF NOT EXISTS stock_qty INTEGER;
+    `,
+  },
 ];
 
 let initPromise = null;

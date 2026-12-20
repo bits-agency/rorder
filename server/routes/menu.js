@@ -69,6 +69,7 @@ async function formatMenuItemsBatch(items) {
     isAvailable: !!m.is_available,
     isHidden: !!m.is_hidden,
     isFeatured: !!m.is_featured,
+    stockQty: m.stock_qty === null || m.stock_qty === undefined ? null : Number(m.stock_qty),
     modifierGroups: groupsByItem.get(m.id) || [],
   }));
 }
@@ -88,33 +89,44 @@ export async function saveMenuItem(actor, { tenantId, item }) {
   if (!cat) return fail('VALIDATION', 'Choose a valid category for this restaurant.', 'categoryId');
 
   const prepType = item.prepType === 'made_to_order' ? 'made_to_order' : 'ready_to_serve';
+  let stockQty = null;
+  if (item.stockQty !== undefined && item.stockQty !== null && item.stockQty !== '') {
+    const parsedStock = Number(item.stockQty);
+    if (!Number.isInteger(parsedStock) || parsedStock < 0 || parsedStock > 100000) {
+      return fail('VALIDATION', 'Stock quantity must be a whole number (0 or more), or leave blank for unlimited.', 'stockQty');
+    }
+    stockQty = parsedStock;
+  }
 
   const saved = await withTransaction(async () => {
     const id = item.id || `m-${randomBytes(6).toString('hex')}`;
     if (item.id) {
-      const existing = await db.prepare('SELECT id, tenant_id FROM items WHERE id = ?').get(id);
+      const existing = await db.prepare('SELECT id, tenant_id, is_available FROM items WHERE id = ?').get(id);
       if (existing && existing.tenant_id !== tenantId) {
         return fail('NOT_FOUND', 'Menu item not found.');
       }
       if (existing) {
+        const nextAvail = stockQty === 0 ? 0 : (stockQty !== null && stockQty > 0 ? 1 : existing.is_available);
         await db.prepare(`
           UPDATE items
-          SET category_id = ?, name = ?, description = ?, price = ?, prep_time = ?, prep_type = ?, image = ?, is_featured = ?
+          SET category_id = ?, name = ?, description = ?, price = ?, prep_time = ?, prep_type = ?, image = ?, is_featured = ?, stock_qty = ?, is_available = ?
           WHERE id = ? AND tenant_id = ?
-        `).run(item.categoryId, item.name.trim(), item.description || '', item.price, item.prepTime || '15 min', prepType, item.image || '', item.isFeatured ? 1 : 0, id, tenantId);
+        `).run(item.categoryId, item.name.trim(), item.description || '', item.price, item.prepTime || '15 min', prepType, item.image || '', item.isFeatured ? 1 : 0, stockQty, nextAvail, id, tenantId);
       } else {
         const maxSort = (await db.prepare('SELECT MAX(sort) AS "maxSort" FROM items WHERE tenant_id = ?').get(tenantId))?.maxSort || 0;
+        const initAvail = stockQty === 0 ? 0 : 1;
         await db.prepare(`
-          INSERT INTO items (id, tenant_id, category_id, name, description, price, prep_time, prep_type, image, tags, is_available, is_hidden, is_featured, sort)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)
-        `).run(id, tenantId, item.categoryId, item.name.trim(), item.description || '', item.price, item.prepTime || '15 min', prepType, item.image || '', JSON.stringify([]), item.isFeatured ? 1 : 0, maxSort + 1);
+          INSERT INTO items (id, tenant_id, category_id, name, description, price, prep_time, prep_type, image, tags, is_available, is_hidden, is_featured, stock_qty, sort)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+        `).run(id, tenantId, item.categoryId, item.name.trim(), item.description || '', item.price, item.prepTime || '15 min', prepType, item.image || '', JSON.stringify([]), initAvail, item.isFeatured ? 1 : 0, stockQty, maxSort + 1);
       }
     } else {
       const maxSort = (await db.prepare('SELECT MAX(sort) AS "maxSort" FROM items WHERE tenant_id = ?').get(tenantId))?.maxSort || 0;
+      const initAvail = stockQty === 0 ? 0 : 1;
       await db.prepare(`
-        INSERT INTO items (id, tenant_id, category_id, name, description, price, prep_time, prep_type, image, tags, is_available, is_hidden, is_featured, sort)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)
-      `).run(id, tenantId, item.categoryId, item.name.trim(), item.description || '', item.price, item.prepTime || '15 min', prepType, item.image || '', JSON.stringify([]), item.isFeatured ? 1 : 0, maxSort + 1);
+        INSERT INTO items (id, tenant_id, category_id, name, description, price, prep_time, prep_type, image, tags, is_available, is_hidden, is_featured, stock_qty, sort)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+      `).run(id, tenantId, item.categoryId, item.name.trim(), item.description || '', item.price, item.prepTime || '15 min', prepType, item.image || '', JSON.stringify([]), initAvail, item.isFeatured ? 1 : 0, stockQty, maxSort + 1);
     }
 
     // Replace modifier groups
@@ -151,14 +163,28 @@ export async function updateMenuItem(actor, { itemId, patch }) {
   const item = await db.prepare('SELECT * FROM items WHERE id = ?').get(itemId);
   if (!item) return fail('NOT_FOUND', 'Item not found.');
 
-  // Kitchen accounts may only toggle isAvailable
-  const roles = actor.role === 'kitchen' && Object.keys(patch).length === 1 && 'isAvailable' in patch
+  // Kitchen accounts may toggle isAvailable and adjust stockQty
+  const patchKeys = Object.keys(patch);
+  const kitchenAllowed = patchKeys.length > 0 && patchKeys.every((k) => k === 'isAvailable' || k === 'stockQty');
+  const roles = actor.role === 'kitchen' && kitchenAllowed
     ? ['kitchen', 'manager', 'owner', 'platform_admin']
     : ['manager', 'owner', 'platform_admin'];
 
   const denied = authorize(actor, item.tenant_id, roles);
   if (denied) return denied;
 
+  if ('stockQty' in patch) {
+    if (patch.stockQty === null || patch.stockQty === '') {
+      await db.prepare('UPDATE items SET stock_qty = NULL WHERE id = ?').run(itemId);
+    } else {
+      const nextStock = Number(patch.stockQty);
+      if (!Number.isInteger(nextStock) || nextStock < 0 || nextStock > 100000) {
+        return fail('VALIDATION', 'Stock quantity must be a whole number from 0 to 100,000.');
+      }
+      const nextAvail = nextStock === 0 ? 0 : 1;
+      await db.prepare('UPDATE items SET stock_qty = ?, is_available = ? WHERE id = ?').run(nextStock, nextAvail, itemId);
+    }
+  }
   if ('isAvailable' in patch) {
     await db.prepare('UPDATE items SET is_available = ? WHERE id = ?').run(patch.isAvailable ? 1 : 0, itemId);
   }

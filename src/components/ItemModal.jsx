@@ -31,6 +31,9 @@ export default function ItemModal({ item, onClose, onAdd }) {
           <div className="row-wrap" style={{ marginTop: 10 }}>
             <span className="chip chip-ok">Base price: {formatNaira(item.price)}</span>
             <span className="chip">{item.prepTime}</span>
+            {item.stockQty !== null && item.stockQty !== undefined && item.stockQty <= 5 && (
+              <span className="chip chip-warn">Only {item.stockQty} left</span>
+            )}
             {item.tags.map((t) => <span key={t} className="chip chip-brand">{t}</span>)}
           </div>
           {unit > item.price && (
@@ -68,7 +71,7 @@ export default function ItemModal({ item, onClose, onAdd }) {
         <div className="qty" style={{ gap: 12 }}>
           <button onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Decrease quantity"><Minus size={14} /></button>
           <span aria-live="polite">{qty}</span>
-          <button onClick={() => setQty((q) => Math.min(50, q + 1))} aria-label="Increase quantity"><Plus size={14} /></button>
+          <button onClick={() => setQty((q) => Math.min(item.stockQty !== null && item.stockQty !== undefined ? Math.max(1, item.stockQty) : 50, q + 1))} aria-label="Increase quantity"><Plus size={14} /></button>
         </div>
         <button
           className="btn btn-primary"

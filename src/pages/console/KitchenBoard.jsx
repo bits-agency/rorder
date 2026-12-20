@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
-import { Bell, BellOff, BellRing, Bike, Copy, Download, ExternalLink, MapPin, Maximize2, MessageCircle, Pause, Phone, Play, Search, Share2, Sun, Volume2, WifiOff } from 'lucide-react';
+import { Bell, BellOff, BellRing, Bike, Copy, Download, ExternalLink, MapPin, Maximize2, MessageCircle, Pause, Phone, Play, Search, Share2, ShoppingBag, Sun, Volume2, WifiOff } from 'lucide-react';
 import GoLive from './GoLive';
 import Modal from '../../components/Modal';
 import OrderDetail from '../../components/OrderDetail';
+import WalkInPosModal from '../../components/WalkInPosModal';
 import { useFeedback } from '../../components/feedback';
 import { Skeleton } from '../../components/PageLoader';
 import { ErrorState } from '../../components/QueryState';
@@ -36,6 +37,7 @@ export default function KitchenBoard() {
   const [keepAwake, setKeepAwake] = useState(false);
   const [pushActive, setPushActive] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  const [posOpen, setPosOpen] = useState(false);
   const [sendTestPush, { pending: testingPush }] = useMutation('sendTestPush', { silent: true });
   const [copiedStore, setCopiedStore] = useState(false);
   const [installPrompt, setInstallPrompt] = useState(null);
@@ -207,6 +209,9 @@ export default function KitchenBoard() {
       )}
 
       <div className="board-bar">
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => setPosOpen(true)}>
+          <ShoppingBag size={15} /> Walk-in Sale
+        </button>
         <Link to={`/staff/${tenant.slug}/kds`} className="btn btn-outline" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <Maximize2 size={15} /> KDS Screen
         </Link>
@@ -350,6 +355,13 @@ export default function KitchenBoard() {
           }} />
       )}
       {detailOrder && <OrderDetail order={detailOrder} tenant={tenant} onClose={() => setDetail(null)} />}
+      {posOpen && (
+        <WalkInPosModal
+          tenant={tenant}
+          onClose={() => setPosOpen(false)}
+          onRecorded={() => refetchOrders()}
+        />
+      )}
     </>
   );
 }

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Pencil, Plus, Star, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Pencil, Plus, ShoppingBag, Star, Trash2 } from 'lucide-react';
 import ItemEditor from '../../components/ItemEditor';
+import WalkInPosModal from '../../components/WalkInPosModal';
 import { useFeedback } from '../../components/feedback';
 import { Skeleton } from '../../components/PageLoader';
 import { ErrorState } from '../../components/QueryState';
@@ -14,6 +15,7 @@ export default function MenuPage() {
   const { toast } = useFeedback();
   const query = useQuery('getMenuAdmin', { tenantId: tenant.id });
   const [editor, setEditor] = useState(null); // { item } where item is null for "new"
+  const [posOpen, setPosOpen] = useState(false);
   const [updateItem] = useMutation('updateMenuItem');
   const [saveItem] = useMutation('saveMenuItem', { silent: true });
   const [deleteItem] = useMutation('deleteMenuItem');
@@ -53,11 +55,16 @@ export default function MenuPage() {
             <h2>Menu and stock</h2>
             <span className="tiny">{items.filter((i) => i.isAvailable && !i.isHidden).length} of {items.length} items visible and in stock</span>
           </div>
-          {canEdit && (
-            <button className="btn btn-primary btn-sm" onClick={() => setEditor({ item: null })} disabled={categories.length === 0}>
-              <Plus size={15} /> Add item
+          <div className="row-wrap" style={{ gap: 8 }}>
+            <button className="btn btn-outline btn-sm" onClick={() => setPosOpen(true)} disabled={items.length === 0}>
+              <ShoppingBag size={15} /> Walk-in Sale (POS)
             </button>
-          )}
+            {canEdit && (
+              <button className="btn btn-primary btn-sm" onClick={() => setEditor({ item: null })} disabled={categories.length === 0}>
+                <Plus size={15} /> Add item
+              </button>
+            )}
+          </div>
         </div>
         {!canEdit && <p className="tiny" style={{ marginBottom: 10 }}>Kitchen accounts can mark items sold out. Everything else is managed by a manager.</p>}
         {canEdit && categories.length === 0 && <p className="banner banner-warn" style={{ marginBottom: 10 }}>Create a category below first, then add items.</p>}
@@ -87,9 +94,34 @@ export default function MenuPage() {
                         </td>
                         <td data-label="Price"><b>{formatNaira(m.price)}</b></td>
                         <td data-label="Stock">
-                          <button className={`btn btn-sm ${m.isAvailable ? 'btn-outline' : 'btn-danger'}`} onClick={() => updateItem({ itemId: m.id, patch: { isAvailable: !m.isAvailable } })}>
-                            {m.isAvailable ? 'In stock' : 'Sold out'}
-                          </button>
+                          <div className="row-wrap" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                            <button className={`btn btn-sm ${m.isAvailable ? 'btn-outline' : 'btn-danger'}`} onClick={() => updateItem({ itemId: m.id, patch: { isAvailable: !m.isAvailable } })}>
+                              {m.isAvailable ? 'In stock' : 'Sold out'}
+                            </button>
+                            {m.stockQty !== null && m.stockQty !== undefined && (
+                              <span className="row-wrap" style={{ gap: 4, flexWrap: 'nowrap' }}>
+                                <span
+                                  className="chip"
+                                  style={{
+                                    fontSize: '0.75rem',
+                                    background: m.stockQty <= 5 ? '#fef2f2' : '#f0fdf4',
+                                    color: m.stockQty <= 5 ? '#b91c1c' : '#15803d',
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  {m.stockQty} left
+                                </span>
+                                <button
+                                  type="button"
+                                  className="btn btn-light btn-xs"
+                                  title="Add 5 to stock"
+                                  onClick={() => updateItem({ itemId: m.id, patch: { stockQty: m.stockQty + 5 } })}
+                                >
+                                  +5
+                                </button>
+                              </span>
+                            )}
+                          </div>
                         </td>
                         {canEdit && <td data-label="Visibility"><button className="btn btn-light btn-sm" onClick={() => updateItem({ itemId: m.id, patch: { isHidden: !m.isHidden } })}>{m.isHidden ? 'Hidden' : 'Shown'}</button></td>}
                         {canEdit && (
@@ -128,6 +160,13 @@ export default function MenuPage() {
           onSave={save}
           onDelete={remove}
           onClose={() => setEditor(null)}
+        />
+      )}
+      {posOpen && (
+        <WalkInPosModal
+          tenant={tenant}
+          onClose={() => setPosOpen(false)}
+          onRecorded={() => query.refetch()}
         />
       )}
     </>

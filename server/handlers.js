@@ -64,6 +64,7 @@ export {
   lookupOrder,
   markTransferSent,
   placeOrder,
+  recordWalkInSale,
   resolveTransfer,
   riderAction,
   transition,
