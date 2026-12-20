@@ -25,7 +25,8 @@ export async function getReport(actor, { tenantId, from, to, days = 7 }) {
       SUM(CASE WHEN status = 'expired' THEN 1 ELSE 0 END) as expired,
       COALESCE(SUM(CASE WHEN status IN ('delivered', 'collected') THEN total ELSE 0 END), 0) as sales,
       SUM(CASE WHEN status IN ('delivered', 'collected') AND order_type = 'delivery' THEN 1 ELSE 0 END) as delivery,
-      SUM(CASE WHEN status IN ('delivered', 'collected') AND order_type = 'pickup' THEN 1 ELSE 0 END) as pickup
+      SUM(CASE WHEN status IN ('delivered', 'collected') AND order_type = 'pickup' THEN 1 ELSE 0 END) as pickup,
+      SUM(CASE WHEN status IN ('delivered', 'collected') AND order_type = 'walk_in' THEN 1 ELSE 0 END) as walk_in
     FROM orders
     WHERE tenant_id = ? AND created_at >= ? AND created_at < ? AND status != 'awaiting_payment'
   `).get(tenantId, start, end);
@@ -123,6 +124,7 @@ export async function getReport(actor, { tenantId, from, to, days = 7 }) {
     averageOrder: completed ? Math.round(sales / completed) : 0,
     delivery: Number(totalsRow?.delivery || 0),
     pickup: Number(totalsRow?.pickup || 0),
+    walkIn: Number(totalsRow?.walk_in || 0),
     averageAcceptSeconds: Number(acceptRow?.cnt || 0) > 0 ? Math.round(acceptRow.avg_sec) : null,
   };
 

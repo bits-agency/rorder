@@ -23,6 +23,11 @@ export default function WalkInPosModal({ tenant, onClose, onRecorded }) {
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [customerName, setCustomerName] = useState('');
   const [error, setError] = useState('');
+  const [idempotencyKey] = useState(() =>
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
 
   const items = useMemo(() => (menuQuery.data?.items ?? []).filter((m) => !m.isHidden), [menuQuery.data]);
   const filtered = useMemo(() => {
@@ -72,6 +77,7 @@ export default function WalkInPosModal({ tenant, onClose, onRecorded }) {
       lines: lines.map((l) => ({ itemId: l.item.id, qty: l.qty })),
       paymentMethod,
       customerName: customerName.trim() || 'Walk-in Customer',
+      idempotencyKey,
     });
     if (res.ok) {
       toast.success(`Walk-in sale ${res.order?.id || ''} recorded (${formatNaira(totals.total)}). Stock updated.`);

@@ -4,6 +4,7 @@ import { join, extname, sep, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { seedDatabase, ensureSuperAdmin } from './seed.js';
 import { realtime } from './realtime.js';
+import { notifyTenantNewOrder } from './push.js';
 import * as handlers from './handlers.js';
 import { verifyPaystackWebhook } from './paystack.js';
 import { getUploadsDir, uploadImage } from './cloudinary.js';
@@ -391,11 +392,18 @@ export function createAppServer() {
                 await db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'status', 'placed', 'Order placed', 'customer', ?)").run(o.id, now);
               }
               await db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'event', ?, 'Payment verified via Paystack', 'paystack', ?)").run(o.id, nextStatus, now);
-              return o;
+              return { order: o, promoted };
             });
             if (updatedOrder) {
-              realtime.publish(`tenant:${updatedOrder.tenant_id}`, { event: 'orders.changed', tenantId: updatedOrder.tenant_id });
-              realtime.publish(`order:${updatedOrder.token}`, { event: 'order.changed', orderId: updatedOrder.id, token: updatedOrder.token });
+              const { order: o, promoted } = updatedOrder;
+              realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
+              realtime.publish(`order:${o.token}`, { event: 'order.changed', orderId: o.id, token: o.token });
+              if (promoted) {
+                const full = await handlers.getOrderByToken(o.token);
+                if (full?.ok && full.order) {
+                  notifyTenantNewOrder(o.tenant_id, full.order).catch(() => {});
+                }
+              }
             }
           }
         }
@@ -453,7 +461,7 @@ export function createAppServer() {
         else if (action === 'saveCategory') result = handlers.saveCategory(actor, args);
         else if (action === 'deleteCategory') result = handlers.deleteCategory(actor, args);
         else if (action === 'placeOrder') result = handlers.placeOrder({ ...args, idempotencyKey, clientIp });
-        else if (action === 'recordWalkInSale') result = handlers.recordWalkInSale(actor, args);
+        else if (action === 'recordWalkInSale') result = handlers.recordWalkInSale(actor, { ...args, idempotencyKey: args.idempotencyKey || idempotencyKey });
         else if (action === 'getOrderByToken') result = handlers.getOrderByToken(args.token);
         else if (action === 'getOrdersByTokens') result = handlers.getOrdersByTokens(args.tokens);
         else if (action === 'lookupOrder') result = handlers.lookupOrder({ ...args, clientIp });

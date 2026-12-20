@@ -2,49 +2,81 @@ import { randomBytes } from 'node:crypto';
 import * as webpushModule from 'web-push';
 import { db } from './db.js';
 import { sendNewOrderAlertEmail } from './email.js';
-import { authorize, fail, isPlatformActor, ok } from './routes/utils.js';
+import { authorize, fail, hitRateLimit, isPlatformActor, ok } from './routes/utils.js';
 
 const webpush = webpushModule.default?.generateVAPIDKeys ? webpushModule.default : webpushModule;
 
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:hello@roder.com.ng';
+const MAX_PUSH_SUBS_PER_TENANT = 20;
 
 let cachedVapid = null;
+let vapidPromise = null;
+
+function isSafePushEndpoint(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
+      return false;
+    }
+    if (host.includes(':') && (host === '::1' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:'))) {
+      return false;
+    }
+    const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (ipv4) {
+      const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+      if (a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31)) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export async function ensureVapidKeys() {
   if (cachedVapid) return cachedVapid;
+  if (!vapidPromise) {
+    vapidPromise = (async () => {
+      const envPub = String(process.env.VAPID_PUBLIC_KEY || '').trim();
+      const envPriv = String(process.env.VAPID_PRIVATE_KEY || '').trim();
+      if (envPub && envPriv) {
+        cachedVapid = { publicKey: envPub, privateKey: envPriv };
+        webpush.setVapidDetails(VAPID_SUBJECT, envPub, envPriv);
+        return cachedVapid;
+      }
 
-  const envPub = String(process.env.VAPID_PUBLIC_KEY || '').trim();
-  const envPriv = String(process.env.VAPID_PRIVATE_KEY || '').trim();
-  if (envPub && envPriv) {
-    cachedVapid = { publicKey: envPub, privateKey: envPriv };
-    webpush.setVapidDetails(VAPID_SUBJECT, envPub, envPriv);
-    return cachedVapid;
+      const pubRow = await db.prepare("SELECT value FROM platform_settings WHERE key = 'vapid_public_key'").get();
+      const privRow = await db.prepare("SELECT value FROM platform_settings WHERE key = 'vapid_private_key'").get();
+      if (pubRow?.value && privRow?.value) {
+        cachedVapid = { publicKey: pubRow.value, privateKey: privRow.value };
+        webpush.setVapidDetails(VAPID_SUBJECT, cachedVapid.publicKey, cachedVapid.privateKey);
+        return cachedVapid;
+      }
+
+      const generated = webpush.generateVAPIDKeys();
+      const now = Date.now();
+      await db.prepare(`
+        INSERT INTO platform_settings (key, value, updated_at)
+        VALUES ('vapid_public_key', ?, ?)
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at
+      `).run(generated.publicKey, now);
+      await db.prepare(`
+        INSERT INTO platform_settings (key, value, updated_at)
+        VALUES ('vapid_private_key', ?, ?)
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at
+      `).run(generated.privateKey, now);
+
+      cachedVapid = generated;
+      webpush.setVapidDetails(VAPID_SUBJECT, cachedVapid.publicKey, cachedVapid.privateKey);
+      return cachedVapid;
+    })().finally(() => {
+      vapidPromise = null;
+    });
   }
-
-  const pubRow = await db.prepare("SELECT value FROM platform_settings WHERE key = 'vapid_public_key'").get();
-  const privRow = await db.prepare("SELECT value FROM platform_settings WHERE key = 'vapid_private_key'").get();
-  if (pubRow?.value && privRow?.value) {
-    cachedVapid = { publicKey: pubRow.value, privateKey: privRow.value };
-    webpush.setVapidDetails(VAPID_SUBJECT, cachedVapid.publicKey, cachedVapid.privateKey);
-    return cachedVapid;
-  }
-
-  const generated = webpush.generateVAPIDKeys();
-  const now = Date.now();
-  await db.prepare(`
-    INSERT INTO platform_settings (key, value, updated_at)
-    VALUES ('vapid_public_key', ?, ?)
-    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at
-  `).run(generated.publicKey, now);
-  await db.prepare(`
-    INSERT INTO platform_settings (key, value, updated_at)
-    VALUES ('vapid_private_key', ?, ?)
-    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at
-  `).run(generated.privateKey, now);
-
-  cachedVapid = generated;
-  webpush.setVapidDetails(VAPID_SUBJECT, cachedVapid.publicKey, cachedVapid.privateKey);
-  return cachedVapid;
+  return vapidPromise;
 }
 
 export async function getPushConfig(actor) {
@@ -60,7 +92,7 @@ export async function subscribePush(actor, { tenantId, subscription, userAgent =
   const endpoint = String(subscription?.endpoint || '').trim();
   const p256dh = String(subscription?.keys?.p256dh || '').trim();
   const auth = String(subscription?.keys?.auth || '').trim();
-  if (!endpoint.startsWith('https://') || endpoint.length > 2048 || !p256dh || !auth) {
+  if (!isSafePushEndpoint(endpoint) || endpoint.length > 2048 || !p256dh || !auth) {
     return fail('VALIDATION', 'Invalid push subscription payload.');
   }
 
@@ -80,6 +112,17 @@ export async function subscribePush(actor, { tenantId, subscription, userAgent =
       user_agent = EXCLUDED.user_agent,
       last_used_at = EXCLUDED.last_used_at
   `).run(id, tenantId, staffId, endpoint, p256dh, auth, String(userAgent || '').slice(0, 200), now, now);
+
+  // Keep per-tenant subscriptions bounded by pruning oldest stale devices above cap.
+  await db.prepare(`
+    DELETE FROM push_subscriptions
+    WHERE id IN (
+      SELECT id FROM push_subscriptions
+      WHERE tenant_id = ?
+      ORDER BY COALESCE(last_used_at, created_at) DESC
+      OFFSET ?
+    )
+  `).run(tenantId, MAX_PUSH_SUBS_PER_TENANT);
 
   return ok({ subscribed: true });
 }
@@ -113,7 +156,7 @@ async function deliverPushToRows(rows, payloadObj) {
             keys: { p256dh: row.p256dh, auth: row.auth },
           },
           payload,
-          { TTL: 300, urgency: 'high' }
+          { TTL: 300, urgency: 'high', timeout: 8000 }
         );
         sent += 1;
         await db.prepare('UPDATE push_subscriptions SET last_used_at = ? WHERE id = ?').run(Date.now(), row.id);
@@ -136,10 +179,16 @@ export async function sendTestPush(actor, { tenantId }) {
   const denied = authorize(actor, tenantId, ['owner', 'manager', 'kitchen', 'platform_admin']);
   if (denied) return denied;
 
+  const staffId = actor.id || actor.staffId;
+  const rl = await hitRateLimit('test_push', String(staffId || tenantId), 10, 10 * 60 * 1000);
+  if (rl.limited) {
+    return fail('RATE_LIMITED', 'Too many test notifications sent. Please wait a few minutes.');
+  }
+
   const tenant = await db.prepare('SELECT name, slug FROM tenants WHERE id = ?').get(tenantId);
   if (!tenant) return fail('NOT_FOUND', 'Restaurant not found.');
 
-  const rows = await db.prepare('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE tenant_id = ? AND staff_id = ?').all(tenantId, actor.id);
+  const rows = await db.prepare('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE tenant_id = ? AND staff_id = ?').all(tenantId, staffId);
   if (rows.length === 0) {
     return fail('NOT_FOUND', 'No active alert subscription found on this device. Tap Enable alerts first.');
   }

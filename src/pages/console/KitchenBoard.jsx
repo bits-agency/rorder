@@ -240,7 +240,7 @@ export default function KitchenBoard() {
             <button type="button" className="link-btn tiny" onClick={() => sounds.playKitchenAlert()} aria-label="Test alert sound">Test</button>
           </div>
         )}
-        {isPushSupported() && (
+        {isPushSupported() ? (
           <div className="row-wrap" style={{ gap: 6 }}>
             <button
               type="button"
@@ -267,7 +267,16 @@ export default function KitchenBoard() {
               </button>
             )}
           </div>
-        )}
+        ) : isIos && !isStandalone ? (
+          <button
+            type="button"
+            className="btn btn-sm btn-outline"
+            onClick={() => setShowIosGuide(true)}
+            title="On iPhone, add Roder to your Home Screen first to enable background order alerts"
+          >
+            <BellRing size={14} /> iPhone alerts guide
+          </button>
+        ) : null}
         {typeof navigator !== 'undefined' && 'wakeLock' in navigator && (
           <button type="button" className={`btn btn-sm ${keepAwake ? 'btn-primary' : 'btn-outline'}`} onClick={() => setKeepAwake((v) => !v)} aria-pressed={keepAwake}>
             <Sun size={14} /> {keepAwake ? 'Screen awake' : 'Keep awake'}

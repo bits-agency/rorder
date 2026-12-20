@@ -93,7 +93,16 @@ export default function Storefront() {
   };
 
   const changeQty = (sig, delta) =>
-    setCart((prev) => prev.map((l) => (l.sig === sig ? { ...l, qty: Math.min(50, l.qty + delta) } : l)).filter((l) => l.qty > 0));
+    setCart((prev) =>
+      prev
+        .map((l) => {
+          if (l.sig !== sig) return l;
+          const menuItem = items.find((m) => m.id === l.itemId);
+          const maxQty = menuItem?.stockQty !== null && menuItem?.stockQty !== undefined ? Math.max(1, menuItem.stockQty) : 50;
+          return { ...l, qty: Math.min(maxQty, l.qty + delta) };
+        })
+        .filter((l) => l.qty > 0),
+    );
 
   const getWhatsAppOrderUrl = () => {
     if (!tenant.whatsapp) return '#';
@@ -252,7 +261,13 @@ export default function Storefront() {
                   <div className="qty" style={{ marginTop: 4 }}>
                     <button onClick={() => changeQty(l.sig, -1)} aria-label={`Remove one ${l.name}`}><Minus size={12} /></button>
                     <span>{l.qty}</span>
-                    <button onClick={() => changeQty(l.sig, 1)} aria-label={`Add one ${l.name}`} disabled={gone}><Plus size={12} /></button>
+                    <button
+                      onClick={() => changeQty(l.sig, 1)}
+                      aria-label={`Add one ${l.name}`}
+                      disabled={gone || (items.find((m) => m.id === l.itemId)?.stockQty != null && l.qty >= items.find((m) => m.id === l.itemId).stockQty)}
+                    >
+                      <Plus size={12} />
+                    </button>
                   </div>
                 </div>
                 <span className="price" style={{ fontSize: '0.9rem' }}>{formatNaira(l.unitPrice * l.qty)}</span>

@@ -128,5 +128,45 @@ describe('Phase A: Live Food Inventory & Walk-in POS', () => {
     row = await db.prepare('SELECT stock_qty, is_available FROM items WHERE id = ?').get(itemId);
     expect(row.stock_qty).toBe(10);
     expect(row.is_available).toBe(1);
+
+    // 7. Walk-in POS idempotency: duplicate submission with same key does NOT double-deduct stock
+    const posA = await handlers.recordWalkInSale(actor, {
+      tenantId,
+      lines: [{ itemId, qty: 2 }],
+      paymentMethod: 'cash',
+      idempotencyKey: `pos-key-${runId}`,
+    });
+    const posB = await handlers.recordWalkInSale(actor, {
+      tenantId,
+      lines: [{ itemId, qty: 2 }],
+      paymentMethod: 'cash',
+      idempotencyKey: `pos-key-${runId}`,
+    });
+    expect(posA.ok).toBe(true);
+    expect(posB.ok).toBe(true);
+    expect(posB.order.id).toBe(posA.order.id);
+    row = await db.prepare('SELECT stock_qty FROM items WHERE id = ?').get(itemId);
+    expect(row.stock_qty).toBe(8);
+
+    // 8. Abandoned awaiting_payment order expires after 30 mins and restores stock
+    await handlers.updateTenant(actor, { tenantId, patch: { waitForTransferBeforeRing: true } });
+    const abandoned = await handlers.placeOrder({
+      tenantId,
+      draft: {
+        orderType: 'pickup',
+        paymentMethod: 'transfer',
+        customer: { name: 'Abandoner', phone: '08094445566' },
+        lines: [{ itemId, qty: 3, modifiers: [] }],
+      },
+    });
+    expect(abandoned.ok).toBe(true);
+    expect(abandoned.order.status).toBe('awaiting_payment');
+    row = await db.prepare('SELECT stock_qty FROM items WHERE id = ?').get(itemId);
+    expect(row.stock_qty).toBe(5);
+
+    vi.advanceTimersByTime(31 * 60000);
+    await handlers.expireStaleOrders();
+    row = await db.prepare('SELECT stock_qty FROM items WHERE id = ?').get(itemId);
+    expect(row.stock_qty).toBe(8);
   });
 });

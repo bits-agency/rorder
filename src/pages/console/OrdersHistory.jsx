@@ -136,7 +136,7 @@ export default function OrdersHistory() {
                   <tr key={o.id}>
                     <td><button className="link-btn" onClick={() => setDetail(o.id)}>{o.id}</button></td>
                     <td className="tiny">{stamp(o.createdAt)}</td>
-                    <td>{o.customer.name}<div className="tiny">{o.orderType === 'delivery' ? 'Delivery' : 'Pickup'}</div></td>
+                    <td>{o.customer.name}<div className="tiny">{o.orderType === 'delivery' ? 'Delivery' : o.orderType === 'walk_in' ? 'Walk-in' : 'Pickup'}</div></td>
                     <td>
                       <span className={`chip ${['cancelled', 'expired'].includes(o.status) ? 'chip-bad' : ['delivered', 'collected'].includes(o.status) ? 'chip-ok' : 'chip-brand'}`}>
                         {STATUS_LABELS[o.status]}

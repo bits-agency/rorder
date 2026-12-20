@@ -63,6 +63,22 @@ describe('Phase B: Background Web Push & Instant Order Email Alerts', () => {
     expect(forbidden.ok).toBe(false);
     expect(forbidden.code).toBe('FORBIDDEN');
 
+    // SSRF / internal endpoints are rejected
+    for (const badEndpoint of [
+      'https://localhost/push',
+      'https://127.0.0.1/push',
+      'https://169.254.169.254/latest/meta-data',
+      'https://192.168.1.1/push',
+      'http://fcm.googleapis.com/fcm/send/insecure',
+    ]) {
+      const bad = await handlers.subscribePush(actor, {
+        tenantId: actor.tenantId,
+        subscription: { ...subPayload, endpoint: badEndpoint },
+      });
+      expect(bad.ok).toBe(false);
+      expect(bad.code).toBe('VALIDATION');
+    }
+
     // Own tenant succeeds
     const okSub = await handlers.subscribePush(actor, {
       tenantId: actor.tenantId,
