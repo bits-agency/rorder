@@ -36,9 +36,28 @@ async function formatMenuItemsBatch(items) {
     const groupIds = groups.map((g) => g.id);
     const groupPlaceholders = groupIds.map(() => '?').join(',');
     const options = await db.prepare(`SELECT * FROM modifier_options WHERE group_id IN (${groupPlaceholders}) ORDER BY sort ASC`).all(...groupIds);
+
+    const linkedIds = [...new Set(options.map((o) => o.linked_item_id).filter(Boolean))];
+    const linkedById = new Map();
+    if (linkedIds.length > 0) {
+      const lp = linkedIds.map(() => '?').join(',');
+      const linkedRows = await db.prepare(`SELECT id, name, stock_qty, is_available FROM items WHERE id IN (${lp})`).all(...linkedIds);
+      for (const lr of linkedRows) linkedById.set(lr.id, lr);
+    }
+
     for (const o of options) {
+      const linked = o.linked_item_id ? linkedById.get(o.linked_item_id) : null;
+      const linkedStock = linked && linked.stock_qty !== null && linked.stock_qty !== undefined ? Number(linked.stock_qty) : null;
+      const soldOut = linked ? (!linked.is_available || (linkedStock !== null && linkedStock <= 0)) : false;
       const list = optionsByGroup.get(o.group_id) || [];
-      list.push({ name: o.name, price: o.price });
+      list.push({
+        name: o.name,
+        price: o.price,
+        linkedItemId: o.linked_item_id || null,
+        linkedItemName: linked?.name || null,
+        stockQty: linkedStock,
+        soldOut,
+      });
       optionsByGroup.set(o.group_id, list);
     }
   }
@@ -141,8 +160,13 @@ export async function saveMenuItem(actor, { tenantId, item }) {
         if (g.options && Array.isArray(g.options)) {
           for (let oi = 0; oi < g.options.length; oi++) {
             const o = g.options[oi];
-            await db.prepare('INSERT INTO modifier_options (id, group_id, name, price, sort) VALUES (?, ?, ?, ?, ?)').run(
-              `${gid}_${oi}`, gid, String(o.name || '').trim(), Math.max(0, Math.round(Number(o.price) || 0)), oi
+            let linkedItemId = null;
+            if (o.linkedItemId && o.linkedItemId !== id) {
+              const linked = await db.prepare('SELECT id FROM items WHERE id = ? AND tenant_id = ?').get(String(o.linkedItemId), tenantId);
+              if (linked) linkedItemId = linked.id;
+            }
+            await db.prepare('INSERT INTO modifier_options (id, group_id, name, price, linked_item_id, sort) VALUES (?, ?, ?, ?, ?, ?)').run(
+              `${gid}_${oi}`, gid, String(o.name || '').trim(), Math.max(0, Math.round(Number(o.price) || 0)), linkedItemId, oi
             );
           }
         }
@@ -181,8 +205,19 @@ export async function updateMenuItem(actor, { itemId, patch }) {
       if (!Number.isInteger(nextStock) || nextStock < 0 || nextStock > 100000) {
         return fail('VALIDATION', 'Stock quantity must be a whole number from 0 to 100,000.');
       }
+      const prevStock = item.stock_qty === null || item.stock_qty === undefined ? null : Number(item.stock_qty);
       const nextAvail = nextStock === 0 ? 0 : 1;
-      await db.prepare('UPDATE items SET stock_qty = ?, is_available = ? WHERE id = ?').run(nextStock, nextAvail, itemId);
+      await withTransaction(async () => {
+        await db.prepare('UPDATE items SET stock_qty = ?, is_available = ? WHERE id = ?').run(nextStock, nextAvail, itemId);
+        const delta = prevStock === null ? nextStock : nextStock - prevStock;
+        if (delta !== 0 || prevStock === null) {
+          const reason = prevStock === null ? 'stock_initialized' : delta > 0 ? 'manual_restock' : 'manual_adjust';
+          await db.prepare(`
+            INSERT INTO stock_movements (id, tenant_id, item_id, order_id, delta, balance_after, reason, by_actor, created_at)
+            VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?)
+          `).run(`sm-${randomBytes(6).toString('hex')}`, item.tenant_id, itemId, delta, nextStock, reason, actor.name || actor.email || 'staff', Date.now());
+        }
+      });
     }
   }
   if ('isAvailable' in patch) {
@@ -302,5 +337,23 @@ export async function moveCategory(actor, { tenantId, categoryId, direction }) {
   await db.prepare('UPDATE categories SET sort = ? WHERE tenant_id = ? AND id = ?').run(current.sort || idx, tenantId, other.id);
   realtime.publish(`tenant:${tenantId}`, { event: 'tenant.changed', tenantId });
   return ok();
+}
+
+export async function listStockMovements(actor, { tenantId, limit = 60 } = {}) {
+  const denied = authorize(actor, tenantId, ['owner', 'manager', 'kitchen', 'platform_admin']);
+  if (denied) return denied;
+
+  const safeLimit = Math.min(200, Math.max(1, Number(limit) || 60));
+  const rows = await db.prepare(`
+    SELECT m.id, m.item_id AS "itemId", i.name AS "itemName", m.order_id AS "orderId",
+           m.delta, m.balance_after AS "balanceAfter", m.reason, m.by_actor AS "byActor", m.created_at AS "createdAt"
+    FROM stock_movements m
+    LEFT JOIN items i ON i.id = m.item_id
+    WHERE m.tenant_id = ?
+    ORDER BY m.created_at DESC
+    LIMIT ?
+  `).all(tenantId, safeLimit);
+
+  return ok({ movements: rows });
 }
 

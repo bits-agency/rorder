@@ -168,5 +168,94 @@ describe('Phase A: Live Food Inventory & Walk-in POS', () => {
     await handlers.expireStaleOrders();
     row = await db.prepare('SELECT stock_qty FROM items WHERE id = ?').get(itemId);
     expect(row.stock_qty).toBe(8);
+
+    // 9. Shared combo protein stock + ACID atomicity + stock_movements ledger
+    const chicken = await handlers.saveMenuItem(actor, {
+      tenantId,
+      item: {
+        name: 'Grilled Chicken',
+        description: 'Spiced grilled chicken',
+        categoryId: cat.category.id,
+        price: 1500,
+        stockQty: 2,
+        prepTime: '15 min',
+        modifierGroups: [],
+      },
+    });
+    expect(chicken.ok).toBe(true);
+    const chickenId = chicken.item.id;
+
+    // Link "Add Chicken" modifier on Jollof Rice -> Grilled Chicken's shared stock
+    const jollofUpdated = await handlers.saveMenuItem(actor, {
+      tenantId,
+      item: {
+        id: itemId,
+        name: 'Jollof Rice Special',
+        description: 'Smoky party jollof',
+        categoryId: cat.category.id,
+        price: 2000,
+        stockQty: 8,
+        prepTime: '10 min',
+        modifierGroups: [
+          {
+            name: 'Pick a protein',
+            required: false,
+            options: [{ name: 'Chicken', price: 1500, linkedItemId: chickenId }],
+          },
+        ],
+      },
+    });
+    expect(jollofUpdated.ok).toBe(true);
+
+    // 9a. ACID Atomicity: ordering 3x Jollof+Chicken when only 2 Chicken left rolls back BOTH (Jollof stays 8!)
+    const rollbackOrder = await handlers.placeOrder({
+      tenantId,
+      draft: {
+        orderType: 'pickup',
+        paymentMethod: 'transfer',
+        customer: { name: 'Rollback Test', phone: '08097776655' },
+        lines: [{ itemId, qty: 3, modifiers: ['Chicken'] }],
+      },
+    });
+    expect(rollbackOrder.ok).toBe(false);
+    expect(rollbackOrder.code).toBe('OUT_OF_STOCK');
+    expect((await db.prepare('SELECT stock_qty FROM items WHERE id = ?').get(itemId)).stock_qty).toBe(8);
+    expect((await db.prepare('SELECT stock_qty FROM items WHERE id = ?').get(chickenId)).stock_qty).toBe(2);
+
+    // 9b. Ordering 2x Jollof+Chicken deducts BOTH Jollof (8->6) and Chicken (2->0, Sold Out!)
+    const comboOrder = await handlers.placeOrder({
+      tenantId,
+      draft: {
+        orderType: 'pickup',
+        paymentMethod: 'transfer',
+        customer: { name: 'Combo Buyer', phone: '08097776655' },
+        lines: [{ itemId, qty: 2, modifiers: ['Chicken'] }],
+      },
+    });
+    expect(comboOrder.ok).toBe(true);
+    expect((await db.prepare('SELECT stock_qty FROM items WHERE id = ?').get(itemId)).stock_qty).toBe(6);
+    const chickenRow = await db.prepare('SELECT stock_qty, is_available FROM items WHERE id = ?').get(chickenId);
+    expect(chickenRow.stock_qty).toBe(0);
+    expect(chickenRow.is_available).toBe(0);
+
+    // Public menu shows Jollof is still available, while its Chicken option is marked soldOut: true
+    const menuAfterCombo = await handlers.getMenu(tenantId);
+    const publicJollof = menuAfterCombo.items.find((i) => i.id === itemId);
+    expect(publicJollof).toBeDefined();
+    expect(publicJollof.modifierGroups[0].options[0].soldOut).toBe(true);
+
+    // 9c. Cancelling combo order restores BOTH Jollof (6->8) and Chicken (0->2, back available)
+    const cancelCombo = await handlers.cancelByCustomer(comboOrder.order.token);
+    expect(cancelCombo.ok).toBe(true);
+    expect((await db.prepare('SELECT stock_qty FROM items WHERE id = ?').get(itemId)).stock_qty).toBe(8);
+    const chickenRestored = await db.prepare('SELECT stock_qty, is_available FROM items WHERE id = ?').get(chickenId);
+    expect(chickenRestored.stock_qty).toBe(2);
+    expect(chickenRestored.is_available).toBe(1);
+
+    // 9d. ACID Stock Movements ledger captured all deductions, restorations, and manual restocks
+    const ledger = await handlers.listStockMovements(actor, { tenantId, limit: 50 });
+    expect(ledger.ok).toBe(true);
+    expect(ledger.movements.some((m) => m.itemId === chickenId && m.delta === -2 && m.reason === 'online_order')).toBe(true);
+    expect(ledger.movements.some((m) => m.itemId === chickenId && m.delta === 2 && m.reason === 'customer_cancelled')).toBe(true);
   });
 });

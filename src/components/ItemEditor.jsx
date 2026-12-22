@@ -11,7 +11,7 @@ const blank = (categoryId) => ({
 
 // Create or edit a menu item, including option groups. `onSave` returns a server result; field
 // errors from the server are shown next to the field that caused them.
-export default function ItemEditor({ item, categories, onCreateCategory, onSave, onDelete, onClose }) {
+export default function ItemEditor({ item, categories, allItems = [], onCreateCategory, onSave, onDelete, onClose }) {
   const { confirm } = useFeedback();
   const [draft, setDraft] = useState(() =>
     item
@@ -20,10 +20,14 @@ export default function ItemEditor({ item, categories, onCreateCategory, onSave,
           prepType: item.prepType || 'ready_to_serve',
           price: String(item.price),
           stockQty: item.stockQty === null || item.stockQty === undefined ? '' : String(item.stockQty),
-          modifierGroups: item.modifierGroups.map((g) => ({ ...g, options: g.options.map((o) => ({ ...o, price: String(o.price) })) }))
+          modifierGroups: item.modifierGroups.map((g) => ({
+            ...g,
+            options: g.options.map((o) => ({ ...o, price: String(o.price), linkedItemId: o.linkedItemId || '' })),
+          })),
         }
       : blank(categories[0]?.id ?? ''),
   );
+  const linkableItems = allItems.filter((m) => !item || m.id !== item.id);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -65,6 +69,7 @@ export default function ItemEditor({ item, categories, onCreateCategory, onSave,
         options: g.options.map((o) => ({
           ...o,
           price: o.price === '' || o.price == null ? 0 : Number(o.price),
+          linkedItemId: o.linkedItemId || null,
         })),
       })),
     });
@@ -233,6 +238,25 @@ export default function ItemEditor({ item, categories, onCreateCategory, onSave,
                           </div>
                           <button type="button" className="icon-btn" aria-label="Remove choice" onClick={() => updateGroup(gi, { options: g.options.filter((_, i) => i !== oi) })}><X size={16} /></button>
                         </div>
+                        {linkableItems.length > 0 && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingLeft: 2 }}>
+                            <span className="tiny muted" style={{ whiteSpace: 'nowrap' }}>Shared stock:</span>
+                            <select
+                              className="select"
+                              aria-label="Linked inventory item"
+                              style={{ height: 32, fontSize: '0.78rem', padding: '0 8px', flex: 1 }}
+                              value={o.linkedItemId || ''}
+                              onChange={(e) => updateOption(gi, oi, { linkedItemId: e.target.value })}
+                            >
+                              <option value="">None (not linked to another item)</option>
+                              {linkableItems.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.name}{m.stockQty !== null && m.stockQty !== undefined ? ` (${m.stockQty} left)` : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
                         {basePrice > 0 && extra > 0 && (
                           <div className="tiny" style={{ color: 'var(--brand-strong)', paddingLeft: 4 }}>
                             Customer pays ₦{(basePrice + extra).toLocaleString('en-NG')} (₦{basePrice.toLocaleString('en-NG')} base + ₦{extra.toLocaleString('en-NG')})

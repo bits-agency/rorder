@@ -44,6 +44,7 @@ export {
   deleteMenuItem,
   getMenu,
   getMenuAdmin,
+  listStockMovements,
   moveCategory,
   moveMenuItem,
   renameCategory,

@@ -454,6 +454,7 @@ export function createAppServer() {
         else if (action === 'updateTenant') result = handlers.updateTenant(actor, args);
         else if (action === 'getMenu') result = handlers.getMenu(args.tenantId);
         else if (action === 'getMenuAdmin') result = handlers.getMenuAdmin(actor, args);
+        else if (action === 'listStockMovements') result = handlers.listStockMovements(actor, args);
         else if (action === 'saveMenuItem') result = handlers.saveMenuItem(actor, args);
         else if (action === 'updateMenuItem') result = handlers.updateMenuItem(actor, args);
         else if (action === 'deleteMenuItem') result = handlers.deleteMenuItem(actor, args);

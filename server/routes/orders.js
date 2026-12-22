@@ -12,29 +12,48 @@ import { isPhoneVerified } from './otp.js';
 
 const MAX_OPEN_ORDERS_PER_PHONE = 5;
 
-async function deductTrackedStock(tenantId, resolvedItems) {
+async function deductTrackedStock(tenantId, resolvedItems, { orderId = null, reason = 'online_order', actorName = 'customer' } = {}) {
   const qtyByItem = new Map();
   const nameByItem = new Map();
   for (const line of resolvedItems) {
     qtyByItem.set(line.itemId, (qtyByItem.get(line.itemId) || 0) + line.qty);
     nameByItem.set(line.itemId, line.name);
+    if (Array.isArray(line.linkedItems)) {
+      for (const linked of line.linkedItems) {
+        if (!linked?.id) continue;
+        qtyByItem.set(linked.id, (qtyByItem.get(linked.id) || 0) + line.qty);
+        if (!nameByItem.has(linked.id)) nameByItem.set(linked.id, linked.name || 'Add-on');
+      }
+    }
   }
 
+  // Deterministic sorted lock order prevents deadlocks when concurrent carts share items in reverse order.
+  const sortedItemIds = [...qtyByItem.keys()].sort();
   let changed = false;
-  for (const [itemId, totalQty] of qtyByItem.entries()) {
-    const row = await db.prepare('SELECT stock_qty FROM items WHERE id = ? AND tenant_id = ?').get(itemId, tenantId);
-    if (!row || row.stock_qty === null || row.stock_qty === undefined) continue;
+  const now = Date.now();
 
-    const res = await db.prepare(`
+  for (const itemId of sortedItemIds) {
+    const totalQty = qtyByItem.get(itemId);
+    const row = await db.prepare('SELECT name, stock_qty, is_available FROM items WHERE id = ? AND tenant_id = ?').get(itemId, tenantId);
+    if (!row) continue;
+    if (row.stock_qty === null || row.stock_qty === undefined) {
+      if (!row.is_available) {
+        return fail('OUT_OF_STOCK', `${row.name || nameByItem.get(itemId) || 'This item'} is currently sold out.`);
+      }
+      continue;
+    }
+
+    const updated = await db.prepare(`
       UPDATE items
       SET stock_qty = stock_qty - ?,
           is_available = CASE WHEN stock_qty - ? <= 0 THEN 0 ELSE is_available END
       WHERE id = ? AND tenant_id = ? AND stock_qty >= ?
-    `).run(totalQty, totalQty, itemId, tenantId, totalQty);
+      RETURNING stock_qty
+    `).get(totalQty, totalQty, itemId, tenantId, totalQty);
 
-    if (!res.changes) {
+    if (!updated) {
       const remaining = Math.max(0, Number(row.stock_qty) || 0);
-      const dish = nameByItem.get(itemId) || 'this item';
+      const dish = row.name || nameByItem.get(itemId) || 'this item';
       return fail(
         'OUT_OF_STOCK',
         remaining === 0
@@ -42,23 +61,76 @@ async function deductTrackedStock(tenantId, resolvedItems) {
           : `Only ${remaining} left of ${dish}. Reduce the quantity to continue.`
       );
     }
+
+    await db.prepare(`
+      INSERT INTO stock_movements (id, tenant_id, item_id, order_id, delta, balance_after, reason, by_actor, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      `sm-${randomBytes(6).toString('hex')}`,
+      tenantId,
+      itemId,
+      orderId,
+      -totalQty,
+      Number(updated.stock_qty),
+      reason,
+      String(actorName || 'system').slice(0, 80),
+      now
+    );
     changed = true;
   }
 
   return ok({ changed });
 }
 
-async function restoreTrackedStock(orderId, tenantId) {
-  const rows = await db.prepare('SELECT item_id, qty FROM order_items WHERE order_id = ?').all(orderId);
+async function restoreTrackedStock(orderId, tenantId, { reason = 'order_cancelled', actorName = 'system' } = {}) {
+  // Idempotent guard: never restore stock twice for the same order.
+  const alreadyRestored = await db.prepare(
+    'SELECT id FROM stock_movements WHERE order_id = ? AND tenant_id = ? AND delta > 0 LIMIT 1'
+  ).get(orderId, tenantId);
+  if (alreadyRestored) return false;
+
+  const ledgerRows = await db.prepare(`
+    SELECT item_id, SUM(-delta) AS qty
+    FROM stock_movements
+    WHERE order_id = ? AND tenant_id = ? AND delta < 0
+    GROUP BY item_id
+  `).all(orderId, tenantId);
+
+  const itemsToRestore = ledgerRows.length > 0
+    ? ledgerRows
+    : await db.prepare('SELECT item_id, SUM(qty) AS qty FROM order_items WHERE order_id = ? GROUP BY item_id').all(orderId);
+
+  const sorted = itemsToRestore
+    .filter((r) => r.item_id && Number(r.qty) > 0)
+    .sort((a, b) => String(a.item_id).localeCompare(String(b.item_id)));
+
   let changed = false;
-  for (const r of rows) {
-    if (!r.item_id) continue;
-    const res = await db.prepare(`
+  const now = Date.now();
+  for (const r of sorted) {
+    const qty = Number(r.qty);
+    const updated = await db.prepare(`
       UPDATE items
       SET stock_qty = stock_qty + ?, is_available = 1
       WHERE id = ? AND tenant_id = ? AND stock_qty IS NOT NULL
-    `).run(r.qty, r.item_id, tenantId);
-    if (res.changes) changed = true;
+      RETURNING stock_qty
+    `).get(qty, r.item_id, tenantId);
+    if (updated) {
+      await db.prepare(`
+        INSERT INTO stock_movements (id, tenant_id, item_id, order_id, delta, balance_after, reason, by_actor, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        `sm-${randomBytes(6).toString('hex')}`,
+        tenantId,
+        r.item_id,
+        orderId,
+        qty,
+        Number(updated.stock_qty),
+        reason,
+        String(actorName || 'system').slice(0, 80),
+        now
+      );
+      changed = true;
+    }
   }
   return changed;
 }
@@ -191,6 +263,7 @@ export async function placeOrder({ tenantId, draft, idempotencyKey = null, clien
         qty: line.qty,
         unitPrice: lineUnitPrice,
         modifiers: picked.map((o) => o.name),
+        linkedItems: picked.filter((o) => o.linked_item_id).map((o) => ({ id: o.linked_item_id, name: o.name })),
         note: String(line.note ?? '').slice(0, 200),
       });
     }
@@ -225,7 +298,11 @@ export async function placeOrder({ tenantId, draft, idempotencyKey = null, clien
     const paymentNote = draft?.paymentNote ? String(draft.paymentNote).slice(0, 120) : null;
     const orderNote = String(draft?.note ?? resolvedItems.map((l) => l.note).filter(Boolean).join('; ')).slice(0, 300);
 
-    const stockRes = await deductTrackedStock(tenantId, resolvedItems);
+    const stockRes = await deductTrackedStock(tenantId, resolvedItems, {
+      orderId,
+      reason: 'online_order',
+      actorName: customerName,
+    });
     if (!stockRes.ok) return stockRes;
 
     const initialStatus = (paymentMethod === 'card' || (paymentMethod === 'transfer' && tenant.wait_for_transfer_before_ring))
@@ -360,7 +437,10 @@ export async function cancelByCustomer(token) {
       VALUES (?, 'status', 'cancelled', 'Cancelled by customer', 'customer', ?)
     `).run(o.id, now);
 
-    const stockRestored = await restoreTrackedStock(o.id, o.tenant_id);
+    const stockRestored = await restoreTrackedStock(o.id, o.tenant_id, {
+      reason: 'customer_cancelled',
+      actorName: o.customer_name || 'customer',
+    });
     realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
     if (stockRestored) {
       realtime.publish(`tenant:${o.tenant_id}`, { event: 'menu.changed', tenantId: o.tenant_id });
@@ -496,7 +576,11 @@ export async function recordWalkInSale(actor, { tenantId, lines, paymentMethod =
       });
     }
 
-    const stockRes = await deductTrackedStock(tenantId, resolvedItems);
+    const stockRes = await deductTrackedStock(tenantId, resolvedItems, {
+      orderId,
+      reason: 'walk_in_pos',
+      actorName: actor.name || actor.email || 'staff',
+    });
     if (!stockRes.ok) return stockRes;
 
     const totals = calcTotals(subtotal, tenant.vat_rate || 0, 0);
@@ -641,7 +725,10 @@ export async function transition(actor, { orderId, action, ctx = {} }) {
 
     let stockRestored = false;
     if (nextStatus === 'cancelled') {
-      stockRestored = await restoreTrackedStock(o.id, o.tenant_id);
+      stockRestored = await restoreTrackedStock(o.id, o.tenant_id, {
+        reason: canonicalAction === 'decline' ? 'order_declined' : 'restaurant_cancelled',
+        actorName: actor.name || 'staff',
+      });
     }
 
     const delivery = await db.prepare('SELECT token FROM deliveries WHERE order_id = ?').get(o.id);
@@ -831,16 +918,20 @@ export async function expireStaleOrders() {
   `).all(now);
 
   for (const o of placed) {
-    const updated = await db.prepare("UPDATE orders SET status = 'expired' WHERE id = ? AND status = 'placed'").run(o.id);
-    if (!updated.changes) continue;
-    await db.prepare(`
-      INSERT INTO order_events (order_id, kind, status, note, by, at)
-      VALUES (?, 'status', 'expired', 'Order expired after no response', 'system', ?)
-    `).run(o.id, now);
+    const expired = await withTransaction(async () => {
+      const updated = await db.prepare("UPDATE orders SET status = 'expired' WHERE id = ? AND status = 'placed'").run(o.id);
+      if (!updated.changes) return null;
+      await db.prepare(`
+        INSERT INTO order_events (order_id, kind, status, note, by, at)
+        VALUES (?, 'status', 'expired', 'Order expired after no response', 'system', ?)
+      `).run(o.id, now);
+      const stockRestored = await restoreTrackedStock(o.id, o.tenant_id, { reason: 'order_expired', actorName: 'system' });
+      return { stockRestored };
+    });
+    if (!expired) continue;
 
-    const stockRestored = await restoreTrackedStock(o.id, o.tenant_id);
     realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
-    if (stockRestored) {
+    if (expired.stockRestored) {
       realtime.publish(`tenant:${o.tenant_id}`, { event: 'menu.changed', tenantId: o.tenant_id });
     }
     realtime.publish(`order:${o.token}`, { event: 'order.changed', orderId: o.id, token: o.token });
@@ -855,15 +946,19 @@ export async function expireStaleOrders() {
   `).all(abandonedCutoff);
 
   for (const o of abandoned) {
-    const updated = await db.prepare("UPDATE orders SET status = 'expired' WHERE id = ? AND status = 'awaiting_payment'").run(o.id);
-    if (!updated.changes) continue;
-    await db.prepare(`
-      INSERT INTO order_events (order_id, kind, status, note, by, at)
-      VALUES (?, 'status', 'expired', 'Unpaid checkout expired after 30 minutes', 'system', ?)
-    `).run(o.id, now);
+    const expired = await withTransaction(async () => {
+      const updated = await db.prepare("UPDATE orders SET status = 'expired' WHERE id = ? AND status = 'awaiting_payment'").run(o.id);
+      if (!updated.changes) return null;
+      await db.prepare(`
+        INSERT INTO order_events (order_id, kind, status, note, by, at)
+        VALUES (?, 'status', 'expired', 'Unpaid checkout expired after 30 minutes', 'system', ?)
+      `).run(o.id, now);
+      const stockRestored = await restoreTrackedStock(o.id, o.tenant_id, { reason: 'checkout_expired', actorName: 'system' });
+      return { stockRestored };
+    });
+    if (!expired) continue;
 
-    const stockRestored = await restoreTrackedStock(o.id, o.tenant_id);
-    if (stockRestored) {
+    if (expired.stockRestored) {
       realtime.publish(`tenant:${o.tenant_id}`, { event: 'menu.changed', tenantId: o.tenant_id });
     }
     realtime.publish(`order:${o.token}`, { event: 'order.changed', orderId: o.id, token: o.token });
