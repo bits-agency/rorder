@@ -119,12 +119,14 @@ export async function saveMenuItem(actor, { tenantId, item }) {
 
   const saved = await withTransaction(async () => {
     const id = item.id || `m-${randomBytes(6).toString('hex')}`;
+    let prevStock = null;
     if (item.id) {
-      const existing = await db.prepare('SELECT id, tenant_id, is_available FROM items WHERE id = ?').get(id);
+      const existing = await db.prepare('SELECT id, tenant_id, is_available, stock_qty FROM items WHERE id = ?').get(id);
       if (existing && existing.tenant_id !== tenantId) {
         return fail('NOT_FOUND', 'Menu item not found.');
       }
       if (existing) {
+        prevStock = existing.stock_qty === null || existing.stock_qty === undefined ? null : Number(existing.stock_qty);
         const nextAvail = stockQty === 0 ? 0 : (stockQty !== null && stockQty > 0 ? 1 : existing.is_available);
         await db.prepare(`
           UPDATE items
@@ -146,6 +148,15 @@ export async function saveMenuItem(actor, { tenantId, item }) {
         INSERT INTO items (id, tenant_id, category_id, name, description, price, prep_time, prep_type, image, tags, is_available, is_hidden, is_featured, stock_qty, sort)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
       `).run(id, tenantId, item.categoryId, item.name.trim(), item.description || '', item.price, item.prepTime || '15 min', prepType, item.image || '', JSON.stringify([]), initAvail, item.isFeatured ? 1 : 0, stockQty, maxSort + 1);
+    }
+
+    if (stockQty !== null && stockQty !== prevStock) {
+      const delta = prevStock === null ? stockQty : stockQty - prevStock;
+      const reason = prevStock === null ? 'stock_initialized' : delta > 0 ? 'manual_restock' : 'manual_adjust';
+      await db.prepare(`
+        INSERT INTO stock_movements (id, tenant_id, item_id, order_id, delta, balance_after, reason, by_actor, created_at)
+        VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?)
+      `).run(`sm-${randomBytes(6).toString('hex')}`, tenantId, id, delta, stockQty, reason, actor.name || actor.email || 'staff', Date.now());
     }
 
     // Replace modifier groups

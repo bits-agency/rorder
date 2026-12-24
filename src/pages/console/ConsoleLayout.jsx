@@ -5,6 +5,7 @@ import AppShell from '../../components/AppShell';
 import { useFeedback } from '../../components/feedback';
 import { subscribeRealtimeChannel } from '../../api/db';
 import { useMutation, useQuery, useSession } from '../../api/react';
+import { disableBackgroundPush } from '../../utils/push';
 import { isPlatformStaff } from '../../data/platformRoles';
 import { sounds } from '../../utils/audio';
 import { useDocumentMeta, useNoIndex } from '../../utils/hooks';
@@ -69,6 +70,7 @@ export default function ConsoleLayout() {
   const section = pathname.split('/')[3];
 
   const signOut = async () => {
+    await disableBackgroundPush().catch(() => {});
     await logout();
     window.location.assign('/staff/login');
   };

@@ -110,7 +110,8 @@ async function restoreTrackedStock(orderId, tenantId, { reason = 'order_cancelle
     const qty = Number(r.qty);
     const updated = await db.prepare(`
       UPDATE items
-      SET stock_qty = stock_qty + ?, is_available = 1
+      SET stock_qty = stock_qty + ?,
+          is_available = CASE WHEN stock_qty = 0 THEN 1 ELSE is_available END
       WHERE id = ? AND tenant_id = ? AND stock_qty IS NOT NULL
       RETURNING stock_qty
     `).get(qty, r.item_id, tenantId);
@@ -880,12 +881,15 @@ export async function verifyPayment({ orderToken, reference }) {
 
     const now = Date.now();
     let promoted = false;
-    if (current.status === 'awaiting_payment') {
+    if (current.status === 'awaiting_payment' || current.status === 'expired') {
       promoted = true;
+      const placedNote = current.status === 'expired'
+        ? 'Order reopened after late Paystack payment verification'
+        : 'Order placed (Card payment verified via Paystack)';
       await db.prepare("UPDATE orders SET payment_status = 'paid', payment_reference = ?, status = 'placed', created_at = ? WHERE id = ? AND payment_status != 'paid'")
         .run(cleanRef, now, current.id);
-      await db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'status', 'placed', 'Order placed (Card payment verified via Paystack)', 'paystack', ?)")
-        .run(current.id, now);
+      await db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'status', 'placed', ?, 'paystack', ?)")
+        .run(current.id, placedNote, now);
     } else {
       const res = await db.prepare("UPDATE orders SET payment_status = 'paid', payment_reference = ? WHERE id = ? AND payment_status != 'paid'")
         .run(cleanRef, current.id);

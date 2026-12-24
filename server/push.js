@@ -132,10 +132,11 @@ export async function unsubscribePush(actor, { endpoint }) {
   const cleanEndpoint = String(endpoint || '').trim();
   if (!cleanEndpoint) return fail('VALIDATION', 'Missing push endpoint.');
 
+  const staffId = actor.id || actor.staffId;
   if (isPlatformActor(actor)) {
     await db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(cleanEndpoint);
   } else {
-    await db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND staff_id = ?').run(cleanEndpoint, actor.id);
+    await db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND staff_id = ?').run(cleanEndpoint, staffId);
   }
   return ok({ unsubscribed: true });
 }
@@ -220,7 +221,12 @@ export async function notifyTenantNewOrder(tenantId, order) {
       ? orderLines.slice(0, 3).map((l) => `${l.qty}× ${l.name}`).join(', ')
       : 'Tap to view order';
 
-    const subs = await db.prepare('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE tenant_id = ?').all(tenantId);
+    const subs = await db.prepare(`
+      SELECT p.id, p.endpoint, p.p256dh, p.auth
+      FROM push_subscriptions p
+      JOIN staff s ON s.id = p.staff_id
+      WHERE p.tenant_id = ? AND s.active = 1
+    `).all(tenantId);
     if (subs.length > 0) {
       await deliverPushToRows(subs, {
         title: `🔔 New Order ${orderCode} · ${totalText}`,

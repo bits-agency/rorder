@@ -252,10 +252,28 @@ describe('Phase A: Live Food Inventory & Walk-in POS', () => {
     expect(chickenRestored.stock_qty).toBe(2);
     expect(chickenRestored.is_available).toBe(1);
 
-    // 9d. ACID Stock Movements ledger captured all deductions, restorations, and manual restocks
+    // 9d. ACID Stock Movements ledger captured all deductions, restorations, saveMenuItem init, and manual restocks
     const ledger = await handlers.listStockMovements(actor, { tenantId, limit: 50 });
     expect(ledger.ok).toBe(true);
+    expect(ledger.movements.some((m) => m.itemId === chickenId && m.delta === 2 && m.reason === 'stock_initialized')).toBe(true);
     expect(ledger.movements.some((m) => m.itemId === chickenId && m.delta === -2 && m.reason === 'online_order')).toBe(true);
     expect(ledger.movements.some((m) => m.itemId === chickenId && m.delta === 2 && m.reason === 'customer_cancelled')).toBe(true);
+
+    // 9e. Manually marking an in-stock item Sold Out stays Sold Out even if an older order is cancelled
+    const oManual = await handlers.placeOrder({
+      tenantId,
+      draft: {
+        orderType: 'pickup',
+        paymentMethod: 'transfer',
+        customer: { name: 'Manual Out Test', phone: '08093334455' },
+        lines: [{ itemId: chickenId, qty: 1, modifiers: [] }],
+      },
+    });
+    expect(oManual.ok).toBe(true);
+    await handlers.updateMenuItem(actor, { itemId: chickenId, patch: { isAvailable: false } });
+    await handlers.cancelByCustomer(oManual.order.token);
+    const afterManualCancel = await db.prepare('SELECT stock_qty, is_available FROM items WHERE id = ?').get(chickenId);
+    expect(afterManualCancel.stock_qty).toBe(2);
+    expect(afterManualCancel.is_available).toBe(0);
   });
 });

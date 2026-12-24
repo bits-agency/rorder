@@ -381,7 +381,7 @@ export function createAppServer() {
               if (currency !== 'NGN' || paidKobo < expectedKobo) return null;
 
               const now = Date.now();
-              const promoted = o.status === 'awaiting_payment';
+              const promoted = o.status === 'awaiting_payment' || o.status === 'expired';
               const nextStatus = promoted ? 'placed' : o.status;
               const info = await db.prepare(
                 "UPDATE orders SET payment_status = 'paid', status = ?, created_at = ?, payment_reference = COALESCE(?, payment_reference) WHERE id = ? AND payment_status != 'paid'"
@@ -389,7 +389,10 @@ export function createAppServer() {
               if (info.changes === 0) return null;
 
               if (promoted) {
-                await db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'status', 'placed', 'Order placed', 'customer', ?)").run(o.id, now);
+                const placedNote = o.status === 'expired'
+                  ? 'Order reopened after late Paystack payment verification'
+                  : 'Order placed';
+                await db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'status', 'placed', ?, 'paystack', ?)").run(o.id, placedNote, now);
               }
               await db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'event', ?, 'Payment verified via Paystack', 'paystack', ?)").run(o.id, nextStatus, now);
               return { order: o, promoted };
