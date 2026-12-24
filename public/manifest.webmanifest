@@ -2,7 +2,7 @@
   "name": "roder",
   "short_name": "roder",
   "description": "Online ordering, kitchen board and rider links for restaurants in Nigeria.",
-  "start_url": "/",
+  "start_url": "/staff/login",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",

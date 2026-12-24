@@ -2,6 +2,14 @@ import { useEffect, useState } from 'react';
 
 const DEFAULT_FAVICON = '/rorder-logo.png';
 
+export function isStandalonePwa() {
+  if (typeof window === 'undefined') return false;
+  return Boolean(
+    window.matchMedia?.('(display-mode: standalone)')?.matches ||
+    window.navigator?.standalone === true,
+  );
+}
+
 export function updateFavicon(iconUrl) {
   if (typeof document === 'undefined') return;
   const href = iconUrl || DEFAULT_FAVICON;

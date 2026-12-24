@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import {
   BellOff, BellRing, Bike, Check, CircleCheck, Clock, Menu, MessageCircle, Palette, PauseCircle,
   Pencil, Timer, UserRoundCheck, Wallet, X,
 } from 'lucide-react';
-import { useMutation } from '../api/react';
-import { useDocumentMeta } from '../utils/hooks';
+import { useMutation, useSession } from '../api/react';
+import { isPlatformStaff } from '../data/platformRoles';
+import { isStandalonePwa, useDocumentMeta } from '../utils/hooks';
 import { DEMO_MODE } from '../config';
 import { SITE } from '../data/site';
 import boardImg from '../assets/marketing/board.jpg';
@@ -57,12 +58,61 @@ const FAQ = [
 ];
 
 export default function Landing() {
+  const session = useSession();
+  const standalone = isStandalonePwa();
   const [cycle, setCycle] = useState('monthly');
   const [menuOpen, setMenuOpen] = useState(false);
   useDocumentMeta('roder: online ordering for restaurants in Nigeria', undefined, '/rorder-logo.png');
   useEffect(() => {
     document.querySelector('meta[name="description"]')?.setAttribute('content', 'Give your restaurant its own ordering link, a loud kitchen screen and rider links. Cash and bank transfer, no commission on orders.');
   }, []);
+
+  // When launched as an installed mobile PWA on '/', skip the marketing landing page:
+  // signed-in staff go straight to their dashboard; signed-out users see a clean app welcome screen.
+  if (standalone) {
+    if (session) {
+      const dest = isPlatformStaff(session.role) || session.role === 'platform_admin'
+        ? '/platform'
+        : `/staff/${session.tenantSlug}/orders`;
+      return <Navigate to={dest} replace />;
+    }
+    return (
+      <div className="center-page" style={{ minHeight: '100dvh', padding: 20 }}>
+        <div className="auth-card" style={{ maxWidth: 420, textAlign: 'center', gap: 18 }}>
+          <div style={{ display: 'flex', justifyContent: 'center' }}>
+            <img src="/rorder-logo.png" alt="roder" style={{ height: 54, width: 'auto', borderRadius: 12, objectFit: 'contain' }} />
+          </div>
+          <div>
+            <h1 style={{ fontSize: '1.45rem', margin: 0 }}>Welcome to roder</h1>
+            <p className="muted" style={{ marginTop: 6, fontSize: '0.9rem' }}>
+              Manage live kitchen orders, walk-in POS sales, food stock, and rider dispatch — 0% commission.
+            </p>
+          </div>
+          <div className="card card-cream" style={{ padding: 14, boxShadow: 'none', textAlign: 'left', display: 'grid', gap: 8, fontSize: '0.84rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <BellRing size={16} color="var(--brand-strong)" style={{ flexShrink: 0 }} />
+              <span>Instant kitchen &amp; phone alerts for every new order</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Wallet size={16} color="var(--brand-strong)" style={{ flexShrink: 0 }} />
+              <span>Direct bank transfer, cash &amp; walk-in counter POS</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Bike size={16} color="var(--brand-strong)" style={{ flexShrink: 0 }} />
+              <span>1-tap WhatsApp &amp; SMS dispatch to your own riders</span>
+            </div>
+          </div>
+          <div style={{ display: 'grid', gap: 10 }}>
+            <Link to="/staff/login" className="btn btn-primary btn-block">Sign in to my restaurant</Link>
+            <Link to="/signup" className="btn btn-outline btn-block">Create a new restaurant (Free Pilot)</Link>
+          </div>
+          <p className="tiny muted" style={{ margin: 0 }}>
+            <Link to="/admin" className="muted" style={{ textDecoration: 'underline' }}>Platform Administrator</Link>
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mk">

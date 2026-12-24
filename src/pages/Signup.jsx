@@ -5,7 +5,7 @@ import { useMutation, useSession } from '../api/react';
 import { getPlan } from '../data/plans';
 import { PHONE_PATTERN } from '../utils/pricing';
 import { previewTenantSlug } from '../utils/slugs';
-import { useDocumentMeta } from '../utils/hooks';
+import { isStandalonePwa, useDocumentMeta } from '../utils/hooks';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -83,9 +83,15 @@ export default function Signup() {
   return (
     <div className="center-page">
       <form className="auth-card" onSubmit={step === 1 ? next : submit} noValidate style={{ maxWidth: 460 }}>
-        <Link to="/" className="muted tiny" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-          <ArrowLeft size={14} /> Back to home
-        </Link>
+        {isStandalonePwa() ? (
+          <Link to="/staff/login" className="muted tiny" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+            <ArrowLeft size={14} /> Back to sign in
+          </Link>
+        ) : (
+          <Link to="/" className="muted tiny" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+            <ArrowLeft size={14} /> Back to home
+          </Link>
+        )}
 
         <div>
           <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>

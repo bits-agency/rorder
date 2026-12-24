@@ -4,7 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import { useMutation, useSession } from '../api/react';
 import { DEMO_MODE } from '../config';
 import { isPlatformStaff } from '../data/platformRoles';
-import { useDocumentMeta, useNoIndex } from '../utils/hooks';
+import { isStandalonePwa, useDocumentMeta, useNoIndex } from '../utils/hooks';
 
 const home = (session) => {
   if (isPlatformStaff(session.role) || session.role === 'platform_admin') return '/platform';
@@ -43,9 +43,11 @@ export default function StaffLogin() {
   return (
     <div className="center-page">
       <form className="auth-card" onSubmit={submit}>
-        <Link to="/" className="muted tiny" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-          <ArrowLeft size={14} /> Back to home
-        </Link>
+        {!isStandalonePwa() && (
+          <Link to="/" className="muted tiny" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+            <ArrowLeft size={14} /> Back to home
+          </Link>
+        )}
         <div>
           <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
             <img src="/rorder-logo.png" alt="roder" style={{ height: 48, width: 'auto', borderRadius: 10, objectFit: 'contain' }} />
