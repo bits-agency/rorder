@@ -125,8 +125,12 @@ export default function ReportsPage() {
                 formatValue={formatNaira}
               />
               <RankedBars
-                title="Delivery or pickup (completed orders)"
-                rows={[{ label: 'Delivery', value: r.totals.delivery }, { label: 'Pickup', value: r.totals.pickup }]}
+                title="Order channels (completed orders)"
+                rows={[
+                  { label: 'Delivery', value: r.totals.delivery },
+                  { label: 'Pickup', value: r.totals.pickup },
+                  ...(r.totals.walkIn > 0 ? [{ label: 'Walk-in', value: r.totals.walkIn }] : []),
+                ]}
                 formatValue={(v) => `${v}`}
               />
             </section>

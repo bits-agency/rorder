@@ -14,7 +14,7 @@ export default function OrderDetail({ order, tenant, onClose }) {
       <div className="sheet-body print-area">
         <div>
           <h2>{order.id} <span className="chip chip-dark" style={{ verticalAlign: 'middle' }}>{STATUS_LABELS[order.status]}</span></h2>
-          <p className="tiny" style={{ marginTop: 4 }}>{tenant.name} · {created} · {order.orderType === 'delivery' ? 'Delivery' : 'Pickup'}</p>
+          <p className="tiny" style={{ marginTop: 4 }}>{tenant.name} · {created} · {order.orderType === 'delivery' ? 'Delivery' : order.orderType === 'walk_in' ? 'Walk-in' : 'Pickup'}</p>
         </div>
 
         <div style={{ display: 'grid', gap: 4, fontSize: '0.9rem' }}>

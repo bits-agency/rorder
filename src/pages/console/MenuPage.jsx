@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Pencil, Plus, Star, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, History, Pencil, Plus, ShoppingBag, Star, Trash2, X } from 'lucide-react';
 import ItemEditor from '../../components/ItemEditor';
+import Modal from '../../components/Modal';
+import WalkInPosModal from '../../components/WalkInPosModal';
 import { useFeedback } from '../../components/feedback';
 import { Skeleton } from '../../components/PageLoader';
 import { ErrorState } from '../../components/QueryState';
@@ -14,6 +16,8 @@ export default function MenuPage() {
   const { toast } = useFeedback();
   const query = useQuery('getMenuAdmin', { tenantId: tenant.id });
   const [editor, setEditor] = useState(null); // { item } where item is null for "new"
+  const [posOpen, setPosOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
   const [updateItem] = useMutation('updateMenuItem');
   const [saveItem] = useMutation('saveMenuItem', { silent: true });
   const [deleteItem] = useMutation('deleteMenuItem');
@@ -53,11 +57,19 @@ export default function MenuPage() {
             <h2>Menu and stock</h2>
             <span className="tiny">{items.filter((i) => i.isAvailable && !i.isHidden).length} of {items.length} items visible and in stock</span>
           </div>
-          {canEdit && (
-            <button className="btn btn-primary btn-sm" onClick={() => setEditor({ item: null })} disabled={categories.length === 0}>
-              <Plus size={15} /> Add item
+          <div className="row-wrap" style={{ gap: 8 }}>
+            <button className="btn btn-light btn-sm" onClick={() => setLogOpen(true)}>
+              <History size={15} /> Stock log
             </button>
-          )}
+            <button className="btn btn-outline btn-sm" onClick={() => setPosOpen(true)} disabled={items.length === 0}>
+              <ShoppingBag size={15} /> Walk-in Sale (POS)
+            </button>
+            {canEdit && (
+              <button className="btn btn-primary btn-sm" onClick={() => setEditor({ item: null })} disabled={categories.length === 0}>
+                <Plus size={15} /> Add item
+              </button>
+            )}
+          </div>
         </div>
         {!canEdit && <p className="tiny" style={{ marginBottom: 10 }}>Kitchen accounts can mark items sold out. Everything else is managed by a manager.</p>}
         {canEdit && categories.length === 0 && <p className="banner banner-warn" style={{ marginBottom: 10 }}>Create a category below first, then add items.</p>}
@@ -87,9 +99,34 @@ export default function MenuPage() {
                         </td>
                         <td data-label="Price"><b>{formatNaira(m.price)}</b></td>
                         <td data-label="Stock">
-                          <button className={`btn btn-sm ${m.isAvailable ? 'btn-outline' : 'btn-danger'}`} onClick={() => updateItem({ itemId: m.id, patch: { isAvailable: !m.isAvailable } })}>
-                            {m.isAvailable ? 'In stock' : 'Sold out'}
-                          </button>
+                          <div className="row-wrap" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                            <button className={`btn btn-sm ${m.isAvailable ? 'btn-outline' : 'btn-danger'}`} onClick={() => updateItem({ itemId: m.id, patch: { isAvailable: !m.isAvailable } })}>
+                              {m.isAvailable ? 'In stock' : 'Sold out'}
+                            </button>
+                            {m.stockQty !== null && m.stockQty !== undefined && (
+                              <span className="row-wrap" style={{ gap: 4, flexWrap: 'nowrap' }}>
+                                <span
+                                  className="chip"
+                                  style={{
+                                    fontSize: '0.75rem',
+                                    background: m.stockQty <= 5 ? '#fef2f2' : '#f0fdf4',
+                                    color: m.stockQty <= 5 ? '#b91c1c' : '#15803d',
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  {m.stockQty} left
+                                </span>
+                                <button
+                                  type="button"
+                                  className="btn btn-light btn-xs"
+                                  title="Add 5 to stock"
+                                  onClick={() => updateItem({ itemId: m.id, patch: { stockQty: m.stockQty + 5 } })}
+                                >
+                                  +5
+                                </button>
+                              </span>
+                            )}
+                          </div>
                         </td>
                         {canEdit && <td data-label="Visibility"><button className="btn btn-light btn-sm" onClick={() => updateItem({ itemId: m.id, patch: { isHidden: !m.isHidden } })}>{m.isHidden ? 'Hidden' : 'Shown'}</button></td>}
                         {canEdit && (
@@ -120,6 +157,7 @@ export default function MenuPage() {
         <ItemEditor
           item={editor.item}
           categories={categories}
+          allItems={items}
           onCreateCategory={async (name) => {
             const res = await addCategory({ tenantId: tenant.id, name });
             if (res.ok) toast.success(`Category “${name.trim()}” added.`);
@@ -130,6 +168,14 @@ export default function MenuPage() {
           onClose={() => setEditor(null)}
         />
       )}
+      {posOpen && (
+        <WalkInPosModal
+          tenant={tenant}
+          onClose={() => setPosOpen(false)}
+          onRecorded={() => query.refetch()}
+        />
+      )}
+      {logOpen && <StockLogModal tenant={tenant} onClose={() => setLogOpen(false)} />}
     </>
   );
 }
@@ -181,5 +227,88 @@ function CategoryManager({ tenant, itemCount }) {
       </form>
       {error && <p className="error-text" role="alert">{error}</p>}
     </section>
+  );
+}
+
+const REASON_LABELS = {
+  online_order: 'Online order',
+  walk_in_pos: 'Walk-in POS',
+  customer_cancelled: 'Customer cancelled',
+  restaurant_cancelled: 'Cancelled',
+  order_declined: 'Order declined',
+  order_expired: 'Order expired',
+  checkout_expired: 'Unpaid checkout expired',
+  manual_restock: 'Manual restock',
+  manual_adjust: 'Manual adjustment',
+  stock_initialized: 'Stock set',
+};
+
+function StockLogModal({ tenant, onClose }) {
+  const query = useQuery('listStockMovements', { tenantId: tenant.id, limit: 60 });
+  const movements = query.data?.movements ?? [];
+
+  return (
+    <Modal label="Stock movement ledger" onClose={onClose} width={640}>
+      <button type="button" className="icon-btn close-btn" onClick={onClose} aria-label="Close">
+        <X size={18} />
+      </button>
+      <div className="sheet-body" style={{ display: 'grid', gap: 12 }}>
+        <div style={{ paddingRight: 32 }}>
+          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Stock Movement Ledger</h2>
+          <p className="tiny muted" style={{ margin: '3px 0 0' }}>
+            Every online order, walk-in POS sale, cancellation restore, and manual restock is recorded atomically.
+          </p>
+        </div>
+
+        {query.loading ? (
+          <Skeleton height={160} radius={12} />
+        ) : query.error ? (
+          <ErrorState error={query.error} onRetry={query.refetch} />
+        ) : movements.length === 0 ? (
+          <div className="empty">
+            <b>No stock movements yet.</b>
+            <span>Set a daily stock count on any dish to start tracking every movement here.</span>
+          </div>
+        ) : (
+          <div style={{ maxHeight: 380, overflowY: 'auto', display: 'grid', gap: 6 }}>
+            {movements.map((m) => {
+              const positive = m.delta > 0;
+              return (
+                <div
+                  key={m.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    padding: '8px 10px',
+                    borderRadius: 10,
+                    border: '1px solid var(--line)',
+                    fontSize: '0.84rem',
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <b>{m.itemName || 'Dish'}</b>
+                    <div className="tiny muted">
+                      {REASON_LABELS[m.reason] || m.reason}
+                      {m.orderId ? ` · ${m.orderId}` : ''} · {m.byActor} · {new Date(m.createdAt).toLocaleString('en-NG', { dateStyle: 'short', timeStyle: 'short' })}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                    <b style={{ color: positive ? '#15803d' : '#b91c1c' }}>
+                      {positive ? `+${m.delta}` : m.delta}
+                    </b>
+                    <div className="tiny muted">Bal: {m.balanceAfter}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      <div className="sheet-foot">
+        <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>Close</button>
+      </div>
+    </Modal>
   );
 }

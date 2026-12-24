@@ -331,6 +331,50 @@ export async function sendSubscriptionExpiryEmail({ to, ownerName, restaurantNam
 }
 
 /**
+ * 5. Instant New Order Alert Email (backup alert when kitchen staff phone is locked or on WhatsApp)
+ */
+export async function sendNewOrderAlertEmail({ to, restaurantName, slug, order }) {
+  const safeSlug = encodeURIComponent(String(slug || ''));
+  const ordersUrl = `${APP_BASE_URL}/staff/${safeSlug}/orders`;
+  const orderCode = order.id || order.code || 'Order';
+  const totalFormatted = `₦${Math.round(Number(order.total) || 0).toLocaleString('en-NG')}`;
+  const orderLines = Array.isArray(order.lines) ? order.lines : Array.isArray(order.items) ? order.items : [];
+  const itemsList = orderLines.length > 0
+    ? orderLines.map((l) => `${l.qty}× ${l.name}`).join(', ')
+    : 'New order items';
+  const paymentLabel =
+    order.paymentMethod === 'transfer'
+      ? (order.paymentStatus === 'paid' ? 'Bank Transfer (Paid)' : 'Bank Transfer (Sent)')
+      : order.paymentMethod === 'card'
+        ? 'Card (Paid)'
+        : 'Cash on Delivery';
+  const typeLabel = (order.orderType || order.type) === 'pickup' ? 'Pickup' : 'Delivery';
+
+  const html = emailShell(`
+    <h2 style="color:#1c1917;margin-top:0;">🔔 New Order: ${escapeHtml(orderCode)}</h2>
+    <p>A new ${escapeHtml(typeLabel.toLowerCase())} order just arrived at <b>${escapeHtml(restaurantName)}</b>.</p>
+    <div class="card">
+      <div><b>Order:</b> ${escapeHtml(orderCode)} (${escapeHtml(typeLabel)})</div>
+      <div><b>Customer:</b> ${escapeHtml(order.customer?.name || 'Customer')} · ${escapeHtml(order.customer?.phone || '')}</div>
+      <div><b>Items:</b> ${escapeHtml(itemsList)}</div>
+      <div><b>Total:</b> ${escapeHtml(totalFormatted)} · ${escapeHtml(paymentLabel)}</div>
+    </div>
+    <div style="text-align:center;">
+      <a href="${escapeHtml(ordersUrl)}" class="btn">Open Kitchen Board &amp; Accept</a>
+    </div>
+    <p style="font-size:12px;color:#78716c;">You can turn off new-order email alerts anytime in Settings → Delivery &amp; order checks.</p>
+  `);
+
+  return sendEmail({
+    to,
+    subject: `🔔 New Order ${orderCode} (${totalFormatted}) — ${restaurantName}`,
+    html,
+    text: `New Order ${orderCode} at ${restaurantName}: ${itemsList}. Total: ${totalFormatted} (${paymentLabel}). Customer: ${order.customer?.name || ''} ${order.customer?.phone || ''}. Accept now: ${ordersUrl}`,
+    template: 'new_order_alert',
+  });
+}
+
+/**
  * Retrieve recent email logs for superadmin inspection
  */
 export async function listEmailLogs(limit = 50) {

@@ -21,6 +21,13 @@ export {
 } from './routes/auth.js';
 
 export {
+  getPushConfig,
+  subscribePush,
+  unsubscribePush,
+  sendTestPush,
+} from './push.js';
+
+export {
   DEFAULT_WEEKLY_HOURS,
   getTenantAdmin,
   getTenantBySlug,
@@ -37,6 +44,7 @@ export {
   deleteMenuItem,
   getMenu,
   getMenuAdmin,
+  listStockMovements,
   moveCategory,
   moveMenuItem,
   renameCategory,
@@ -57,6 +65,7 @@ export {
   lookupOrder,
   markTransferSent,
   placeOrder,
+  recordWalkInSale,
   resolveTransfer,
   riderAction,
   transition,

@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
-import { Bell, BellOff, Bike, Copy, Download, ExternalLink, MapPin, Maximize2, MessageCircle, Pause, Phone, Play, Search, Share2, Sun, Volume2, WifiOff } from 'lucide-react';
+import { Bell, BellOff, BellRing, Bike, Copy, Download, ExternalLink, MapPin, Maximize2, MessageCircle, Pause, Phone, Play, Search, Share2, ShoppingBag, Sun, Volume2, WifiOff } from 'lucide-react';
 import GoLive from './GoLive';
 import Modal from '../../components/Modal';
 import OrderDetail from '../../components/OrderDetail';
+import WalkInPosModal from '../../components/WalkInPosModal';
+import { useFeedback } from '../../components/feedback';
 import { Skeleton } from '../../components/PageLoader';
 import { ErrorState } from '../../components/QueryState';
 import { useMutation, useSession } from '../../api/react';
 import { sounds } from '../../utils/audio';
+import { disableBackgroundPush, enableBackgroundPush, getActivePushSubscription, isPushSupported } from '../../utils/push';
 import { formatNaira, waNumber } from '../../utils/pricing';
 import { openStatus, startOfDay } from '../../utils/hours';
 import { useNow, useOnline } from '../../utils/hooks';
@@ -26,11 +29,16 @@ const COLUMNS = [
 export default function KitchenBoard() {
   const { tenant, orders, ordersLoading, ordersError, refetchOrders, soundOn, setSoundOn } = useOutletContext();
   const session = useSession();
+  const { toast } = useFeedback();
   const online = useOnline();
   const now = useNow(1000);
   const [query, setQuery] = useState('');
   const [volume, setVolume] = useState(() => Math.round(sounds.getVolume() * 100));
   const [keepAwake, setKeepAwake] = useState(false);
+  const [pushActive, setPushActive] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [posOpen, setPosOpen] = useState(false);
+  const [sendTestPush, { pending: testingPush }] = useMutation('sendTestPush', { silent: true });
   const [copiedStore, setCopiedStore] = useState(false);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [showIosGuide, setShowIosGuide] = useState(false);
@@ -41,6 +49,35 @@ export default function KitchenBoard() {
   const isIos = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent);
   const wakeLockRef = useRef(null);
   const [reasonFor, setReasonFor] = useState(null); // { order, action }
+
+  useEffect(() => {
+    let alive = true;
+    getActivePushSubscription().then((sub) => {
+      if (alive) setPushActive(Boolean(sub));
+    });
+    return () => { alive = false; };
+  }, [tenant.id]);
+
+  const toggleBackgroundPush = async () => {
+    setPushBusy(true);
+    try {
+      if (pushActive) {
+        await disableBackgroundPush();
+        setPushActive(false);
+        toast.info('Background phone alerts turned off on this device.');
+      } else {
+        const res = await enableBackgroundPush(tenant.id);
+        if (res.ok) {
+          setPushActive(true);
+          toast.success('Phone alerts enabled! New orders will buzz even if you are on WhatsApp.');
+        } else {
+          toast.error(res.error);
+        }
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   useEffect(() => {
     const onPrompt = (e) => {
@@ -172,6 +209,9 @@ export default function KitchenBoard() {
       )}
 
       <div className="board-bar">
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => setPosOpen(true)}>
+          <ShoppingBag size={15} /> Walk-in Sale
+        </button>
         <Link to={`/staff/${tenant.slug}/kds`} className="btn btn-outline" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <Maximize2 size={15} /> KDS Screen
         </Link>
@@ -200,6 +240,43 @@ export default function KitchenBoard() {
             <button type="button" className="link-btn tiny" onClick={() => sounds.playKitchenAlert()} aria-label="Test alert sound">Test</button>
           </div>
         )}
+        {isPushSupported() ? (
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${pushActive ? 'btn-light' : 'btn-outline'}`}
+              disabled={pushBusy}
+              onClick={toggleBackgroundPush}
+              aria-pressed={pushActive}
+              title="Buzz this phone for new orders even when you are on WhatsApp or the screen is locked"
+            >
+              <BellRing size={14} /> {pushBusy ? 'Updating…' : pushActive ? 'Phone alerts ON' : 'Enable phone alerts'}
+            </button>
+            {pushActive && (
+              <button
+                type="button"
+                className="link-btn tiny"
+                disabled={testingPush}
+                onClick={async () => {
+                  const res = await sendTestPush({ tenantId: tenant.id });
+                  if (res.ok) toast.success('Test alert sent to this device.');
+                  else toast.error(res.error || 'Could not send test alert.');
+                }}
+              >
+                {testingPush ? 'Sending…' : 'Test push'}
+              </button>
+            )}
+          </div>
+        ) : isIos && !isStandalone ? (
+          <button
+            type="button"
+            className="btn btn-sm btn-outline"
+            onClick={() => setShowIosGuide(true)}
+            title="On iPhone, add Roder to your Home Screen first to enable background order alerts"
+          >
+            <BellRing size={14} /> iPhone alerts guide
+          </button>
+        ) : null}
         {typeof navigator !== 'undefined' && 'wakeLock' in navigator && (
           <button type="button" className={`btn btn-sm ${keepAwake ? 'btn-primary' : 'btn-outline'}`} onClick={() => setKeepAwake((v) => !v)} aria-pressed={keepAwake}>
             <Sun size={14} /> {keepAwake ? 'Screen awake' : 'Keep awake'}
@@ -287,6 +364,13 @@ export default function KitchenBoard() {
           }} />
       )}
       {detailOrder && <OrderDetail order={detailOrder} tenant={tenant} onClose={() => setDetail(null)} />}
+      {posOpen && (
+        <WalkInPosModal
+          tenant={tenant}
+          onClose={() => setPosOpen(false)}
+          onRecorded={() => refetchOrders()}
+        />
+      )}
     </>
   );
 }

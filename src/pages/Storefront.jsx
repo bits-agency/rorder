@@ -92,8 +92,31 @@ export default function Storefront() {
     setActiveItem(null);
   };
 
+  const maxQtyForLine = (l) => {
+    const menuItem = items.find((m) => m.id === l.itemId);
+    const caps = [50];
+    if (menuItem?.stockQty !== null && menuItem?.stockQty !== undefined) {
+      caps.push(Math.max(1, menuItem.stockQty));
+    }
+    if (menuItem && Array.isArray(l.modifiers)) {
+      const chosenNames = new Set(l.modifiers.map((m) => m.name));
+      for (const g of menuItem.modifierGroups || []) {
+        for (const opt of g.options || []) {
+          if (chosenNames.has(opt.name) && opt.stockQty !== null && opt.stockQty !== undefined) {
+            caps.push(Math.max(1, opt.stockQty));
+          }
+        }
+      }
+    }
+    return Math.min(...caps);
+  };
+
   const changeQty = (sig, delta) =>
-    setCart((prev) => prev.map((l) => (l.sig === sig ? { ...l, qty: Math.min(50, l.qty + delta) } : l)).filter((l) => l.qty > 0));
+    setCart((prev) =>
+      prev
+        .map((l) => (l.sig === sig ? { ...l, qty: Math.min(maxQtyForLine(l), l.qty + delta) } : l))
+        .filter((l) => l.qty > 0),
+    );
 
   const getWhatsAppOrderUrl = () => {
     if (!tenant.whatsapp) return '#';
@@ -252,7 +275,13 @@ export default function Storefront() {
                   <div className="qty" style={{ marginTop: 4 }}>
                     <button onClick={() => changeQty(l.sig, -1)} aria-label={`Remove one ${l.name}`}><Minus size={12} /></button>
                     <span>{l.qty}</span>
-                    <button onClick={() => changeQty(l.sig, 1)} aria-label={`Add one ${l.name}`} disabled={gone}><Plus size={12} /></button>
+                    <button
+                      onClick={() => changeQty(l.sig, 1)}
+                      aria-label={`Add one ${l.name}`}
+                      disabled={gone || l.qty >= maxQtyForLine(l)}
+                    >
+                      <Plus size={12} />
+                    </button>
                   </div>
                 </div>
                 <span className="price" style={{ fontSize: '0.9rem' }}>{formatNaira(l.unitPrice * l.qty)}</span>

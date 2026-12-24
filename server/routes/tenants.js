@@ -41,7 +41,7 @@ export async function getTenantBySlug(slug) {
   const categories = await db.prepare('SELECT id, name FROM categories WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
   const bank = await db.prepare('SELECT * FROM tenant_bank WHERE tenant_id = ?').get(t.id);
   const kyc = await db.prepare('SELECT status, nin_masked, owner_name, cac_number, verified_at FROM tenant_kyc WHERE tenant_id = ?').get(t.id);
-  const orderCount = (await db.prepare("SELECT count(*) as count FROM orders WHERE tenant_id = ? AND status != 'awaiting_payment'").get(t.id))?.count || 0;
+  const orderCount = (await db.prepare("SELECT count(*) as count FROM orders WHERE tenant_id = ? AND status != 'awaiting_payment' AND order_type != 'walk_in'").get(t.id))?.count || 0;
   const isCapReached = (t.plan === 'free' || t.plan === 'pilot') && orderCount >= 25;
 
   return ok({
@@ -134,7 +134,7 @@ export async function getTenantAdmin(actor, { tenantId }) {
   const categories = await db.prepare('SELECT id, name FROM categories WHERE tenant_id = ? ORDER BY sort ASC').all(t.id);
   const blocked = (await db.prepare('SELECT phone FROM blocked_phones WHERE tenant_id = ?').all(t.id)).map((b) => b.phone);
   const kyc = await db.prepare('SELECT status, nin_masked, owner_name, cac_number, verified_at, rejection_reason FROM tenant_kyc WHERE tenant_id = ?').get(t.id);
-  const orderCount = (await db.prepare("SELECT count(*) as count FROM orders WHERE tenant_id = ? AND status != 'awaiting_payment'").get(t.id))?.count || 0;
+  const orderCount = (await db.prepare("SELECT count(*) as count FROM orders WHERE tenant_id = ? AND status != 'awaiting_payment' AND order_type != 'walk_in'").get(t.id))?.count || 0;
   const isCapReached = (t.plan === 'free' || t.plan === 'pilot') && orderCount >= 25;
 
   return ok({
@@ -182,6 +182,7 @@ export async function getTenantAdmin(actor, { tenantId }) {
       blockedPhones: blocked,
       requireDeliveryOtp: Boolean(t.require_delivery_otp),
       waitForTransferBeforeRing: Boolean(t.wait_for_transfer_before_ring),
+      orderEmailAlerts: t.order_email_alerts !== 0,
       paystackTransferEnabled: Boolean(t.paystack_transfer_enabled),
       instagram: t.instagram || null,
       tiktok: t.tiktok || null,
@@ -221,6 +222,7 @@ const TENANT_FIELD_VALIDATORS = {
   tiktok: (v) => v == null || v === '' || (typeof v === 'string' && v.length <= 60) || 'TikTok handle or URL must be 60 characters or fewer.',
   requireDeliveryOtp: (v) => typeof v === 'boolean' || 'Invalid delivery PIN setting.',
   waitForTransferBeforeRing: (v) => typeof v === 'boolean' || 'Invalid transfer bell setting.',
+  orderEmailAlerts: (v) => typeof v === 'boolean' || 'Invalid email alert setting.',
   paystackTransferEnabled: (v) => typeof v === 'boolean' || 'Invalid Paystack transfer setting.',
   story: (v) => v == null || v === '' || (typeof v === 'string' && v.length <= 1000) || 'Story must be 1,000 characters or fewer.',
   googleMapsUrl: (v) => v == null || v === '' || (typeof v === 'string' && (v.startsWith('https://') || v.startsWith('http://'))) || 'Enter a valid Google Maps link (https://...).',
@@ -269,7 +271,7 @@ export async function updateTenant(actor, { tenantId, patch }) {
       'brandColor', 'logo', 'heroImage', 'acceptingOrders', 'closedOn',
       'acceptWindowMin', 'deliveryFee', 'deliveryMode', 'vatRate', 'minOrder', 'etaDelivery',
       'etaPickup', 'codCap', 'instagram', 'tiktok', 'story', 'googleMapsUrl', 'customDomain',
-      'requireDeliveryOtp', 'waitForTransferBeforeRing', 'paystackTransferEnabled',
+      'requireDeliveryOtp', 'waitForTransferBeforeRing', 'orderEmailAlerts', 'paystackTransferEnabled',
     ];
 
     const dbFieldMap = {
@@ -290,6 +292,7 @@ export async function updateTenant(actor, { tenantId, patch }) {
       codCap: 'cod_cap',
       requireDeliveryOtp: 'require_delivery_otp',
       waitForTransferBeforeRing: 'wait_for_transfer_before_ring',
+      orderEmailAlerts: 'order_email_alerts',
       paystackTransferEnabled: 'paystack_transfer_enabled',
     };
 
@@ -302,7 +305,7 @@ export async function updateTenant(actor, { tenantId, patch }) {
           return fail('KYC_REQUIRED', 'Please complete your National Identity (NIN) verification before opening your storefront to accept orders.', 'acceptingOrders');
         }
         val = val ? 1 : 0;
-      } else if (k === 'requireDeliveryOtp' || k === 'waitForTransferBeforeRing' || k === 'paystackTransferEnabled') {
+      } else if (k === 'requireDeliveryOtp' || k === 'waitForTransferBeforeRing' || k === 'orderEmailAlerts' || k === 'paystackTransferEnabled') {
         val = val ? 1 : 0;
       } else if (typeof val === 'string') {
         val = val.trim();

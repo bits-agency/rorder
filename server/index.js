@@ -4,6 +4,7 @@ import { join, extname, sep, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { seedDatabase, ensureSuperAdmin } from './seed.js';
 import { realtime } from './realtime.js';
+import { notifyTenantNewOrder } from './push.js';
 import * as handlers from './handlers.js';
 import { verifyPaystackWebhook } from './paystack.js';
 import { getUploadsDir, uploadImage } from './cloudinary.js';
@@ -380,7 +381,7 @@ export function createAppServer() {
               if (currency !== 'NGN' || paidKobo < expectedKobo) return null;
 
               const now = Date.now();
-              const promoted = o.status === 'awaiting_payment';
+              const promoted = o.status === 'awaiting_payment' || o.status === 'expired';
               const nextStatus = promoted ? 'placed' : o.status;
               const info = await db.prepare(
                 "UPDATE orders SET payment_status = 'paid', status = ?, created_at = ?, payment_reference = COALESCE(?, payment_reference) WHERE id = ? AND payment_status != 'paid'"
@@ -388,14 +389,24 @@ export function createAppServer() {
               if (info.changes === 0) return null;
 
               if (promoted) {
-                await db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'status', 'placed', 'Order placed', 'customer', ?)").run(o.id, now);
+                const placedNote = o.status === 'expired'
+                  ? 'Order reopened after late Paystack payment verification'
+                  : 'Order placed';
+                await db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'status', 'placed', ?, 'paystack', ?)").run(o.id, placedNote, now);
               }
               await db.prepare("INSERT INTO order_events (order_id, kind, status, note, by, at) VALUES (?, 'event', ?, 'Payment verified via Paystack', 'paystack', ?)").run(o.id, nextStatus, now);
-              return o;
+              return { order: o, promoted };
             });
             if (updatedOrder) {
-              realtime.publish(`tenant:${updatedOrder.tenant_id}`, { event: 'orders.changed', tenantId: updatedOrder.tenant_id });
-              realtime.publish(`order:${updatedOrder.token}`, { event: 'order.changed', orderId: updatedOrder.id, token: updatedOrder.token });
+              const { order: o, promoted } = updatedOrder;
+              realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
+              realtime.publish(`order:${o.token}`, { event: 'order.changed', orderId: o.id, token: o.token });
+              if (promoted) {
+                const full = await handlers.getOrderByToken(o.token);
+                if (full?.ok && full.order) {
+                  notifyTenantNewOrder(o.tenant_id, full.order).catch(() => {});
+                }
+              }
             }
           }
         }
@@ -446,6 +457,7 @@ export function createAppServer() {
         else if (action === 'updateTenant') result = handlers.updateTenant(actor, args);
         else if (action === 'getMenu') result = handlers.getMenu(args.tenantId);
         else if (action === 'getMenuAdmin') result = handlers.getMenuAdmin(actor, args);
+        else if (action === 'listStockMovements') result = handlers.listStockMovements(actor, args);
         else if (action === 'saveMenuItem') result = handlers.saveMenuItem(actor, args);
         else if (action === 'updateMenuItem') result = handlers.updateMenuItem(actor, args);
         else if (action === 'deleteMenuItem') result = handlers.deleteMenuItem(actor, args);
@@ -453,6 +465,7 @@ export function createAppServer() {
         else if (action === 'saveCategory') result = handlers.saveCategory(actor, args);
         else if (action === 'deleteCategory') result = handlers.deleteCategory(actor, args);
         else if (action === 'placeOrder') result = handlers.placeOrder({ ...args, idempotencyKey, clientIp });
+        else if (action === 'recordWalkInSale') result = handlers.recordWalkInSale(actor, { ...args, idempotencyKey: args.idempotencyKey || idempotencyKey });
         else if (action === 'getOrderByToken') result = handlers.getOrderByToken(args.token);
         else if (action === 'getOrdersByTokens') result = handlers.getOrdersByTokens(args.tokens);
         else if (action === 'lookupOrder') result = handlers.lookupOrder({ ...args, clientIp });
@@ -483,6 +496,10 @@ export function createAppServer() {
           res.setHeader('Set-Cookie', 'rorder_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
         }
         else if (action === 'getSession') result = handlers.getSession(actor);
+        else if (action === 'getPushConfig') result = handlers.getPushConfig(actor);
+        else if (action === 'subscribePush') result = handlers.subscribePush(actor, { ...args, userAgent: req.headers['user-agent'] || '' });
+        else if (action === 'unsubscribePush') result = handlers.unsubscribePush(actor, args);
+        else if (action === 'sendTestPush') result = handlers.sendTestPush(actor, args);
         else if (action === 'listTeam') result = handlers.listTeam(actor, args);
         else if (action === 'inviteStaff') result = handlers.inviteStaff(actor, args);
         else if (action === 'updateStaff') result = handlers.updateStaff(actor, args);

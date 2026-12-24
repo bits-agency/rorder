@@ -171,7 +171,11 @@ export async function withTransaction(fn) {
     try {
       await client.query('BEGIN');
       const result = await txStorage.run(client, fn);
-      await client.query('COMMIT');
+      if (result && typeof result === 'object' && result.ok === false) {
+        await client.query('ROLLBACK');
+      } else {
+        await client.query('COMMIT');
+      }
       return result;
     } catch (err) {
       try {
@@ -184,7 +188,13 @@ export async function withTransaction(fn) {
       client.release();
     }
   }
-  return pglite.transaction(async (tx) => txStorage.run(tx, fn));
+  return pglite.transaction(async (tx) => {
+    const result = await txStorage.run(tx, fn);
+    if (result && typeof result === 'object' && result.ok === false) {
+      await tx.rollback();
+    }
+    return result;
+  });
 }
 
 const SCHEMA_SQL = `
@@ -521,6 +531,68 @@ const MIGRATIONS = [
     name: 'tenant_wait_for_transfer',
     sql: `
       ALTER TABLE tenants ADD COLUMN IF NOT EXISTS wait_for_transfer_before_ring INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
+  {
+    id: 4,
+    name: 'web_push_and_order_email_alerts',
+    sql: `
+      CREATE TABLE IF NOT EXISTS platform_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        staff_id TEXT NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        user_agent TEXT NOT NULL DEFAULT '',
+        created_at BIGINT NOT NULL,
+        last_used_at BIGINT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_push_subs_tenant ON push_subscriptions(tenant_id);
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS order_email_alerts INTEGER NOT NULL DEFAULT 1;
+    `,
+  },
+  {
+    id: 5,
+    name: 'item_stock_qty',
+    sql: `
+      ALTER TABLE items ADD COLUMN IF NOT EXISTS stock_qty INTEGER;
+    `,
+  },
+  {
+    id: 6,
+    name: 'combo_stock_acid_ledger',
+    sql: `
+      ALTER TABLE modifier_options ADD COLUMN IF NOT EXISTS linked_item_id TEXT REFERENCES items(id) ON DELETE SET NULL;
+
+      DO $$
+      BEGIN
+        ALTER TABLE items ADD CONSTRAINT items_stock_qty_nonneg CHECK (stock_qty IS NULL OR stock_qty >= 0);
+      EXCEPTION
+        WHEN duplicate_object THEN NULL;
+      END $$;
+
+      CREATE TABLE IF NOT EXISTS stock_movements (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+        order_id TEXT,
+        delta INTEGER NOT NULL,
+        balance_after INTEGER NOT NULL,
+        reason TEXT NOT NULL,
+        by_actor TEXT NOT NULL DEFAULT 'system',
+        created_at BIGINT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_stock_movements_tenant ON stock_movements(tenant_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_stock_movements_order ON stock_movements(order_id);
     `,
   },
 ];
