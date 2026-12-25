@@ -595,6 +595,14 @@ const MIGRATIONS = [
       CREATE INDEX IF NOT EXISTS idx_stock_movements_order ON stock_movements(order_id);
     `,
   },
+  {
+    id: 7,
+    name: 'transfer_proof_and_default_hold',
+    sql: `
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_proof TEXT;
+      ALTER TABLE tenants ALTER COLUMN wait_for_transfer_before_ring SET DEFAULT 1;
+    `,
+  },
 ];
 
 let initPromise = null;

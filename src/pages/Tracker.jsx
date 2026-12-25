@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
-import { Bike, Check, ChefHat, CircleCheck, CreditCard, LayoutGrid, MessageCircle, PackageCheck, Phone, Printer, Receipt, RotateCcw, XCircle } from 'lucide-react';
+import { Bike, Check, ChefHat, CircleCheck, Copy, CreditCard, ImagePlus, LayoutGrid, MessageCircle, PackageCheck, Phone, Printer, Receipt, RotateCcw, XCircle } from 'lucide-react';
 import AppShell from '../components/AppShell';
 import { useFeedback } from '../components/feedback';
 import { Skeleton } from '../components/PageLoader';
@@ -10,6 +10,7 @@ import { useMutation, useQuery } from '../api/react';
 import { formatNaira, waNumber } from '../utils/pricing';
 import { formatTime, PAYMENT_METHOD_LABELS, STATUS_LABELS, statusFlow } from '../utils/orders';
 import { useDocumentMeta, useNoIndex } from '../utils/hooks';
+import { uploadOrderReceipt } from '../utils/image';
 
 const STEP_META = {
   placed: { icon: Receipt, desc: 'Waiting for the restaurant to accept.' },
@@ -42,6 +43,10 @@ export default function Tracker() {
   const [verifyPayment, { pending: verifyingPay }] = useMutation('verifyPayment', { silent: true });
   const [error, setError] = useState('');
   const [virtualAcct, setVirtualAcct] = useState(null);
+  const [senderName, setSenderName] = useState('');
+  const [proofUrl, setProofUrl] = useState('');
+  const [uploadingProof, setUploadingProof] = useState(false);
+  const [copiedAcct, setCopiedAcct] = useState(false);
   const payingCard = initPaying || verifyingPay;
 
   const callbackRef = searchParams.get('reference') || searchParams.get('trxref');
@@ -123,9 +128,44 @@ export default function Tracker() {
     else setError(result.error);
   };
 
+  const handleProofPick = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingProof(true);
+    setError('');
+    try {
+      const url = await uploadOrderReceipt(file, token);
+      setProofUrl(url);
+      toast.success('Payment screenshot attached.');
+    } catch (err) {
+      toast.error(err.message || 'Could not upload payment screenshot.');
+    } finally {
+      setUploadingProof(false);
+    }
+  };
+
+  const copyAccountNumber = async (num) => {
+    try {
+      await navigator.clipboard?.writeText(num);
+      setCopiedAcct(true);
+      toast.success('Account number copied.');
+      setTimeout(() => setCopiedAcct(false), 2000);
+    } catch {
+      toast.info(`Account number: ${num}`);
+    }
+  };
+
   const sendTransferNote = async () => {
-    const result = await sendTransfer({ token });
-    if (result.ok) toast.success('Thanks. The restaurant will confirm your transfer.');
+    const result = await sendTransfer({
+      token,
+      senderName: senderName.trim() || undefined,
+      proofUrl: proofUrl || undefined,
+    });
+    if (result.ok) {
+      toast.success('Transfer notice sent! The restaurant has been alerted.');
+      query.refetch();
+    }
   };
 
   const payCard = async () => {
@@ -211,11 +251,43 @@ export default function Tracker() {
                   <div className="order-lines">
                     <div><b>{order.payTo.bankName}</b></div>
                     <div>{order.payTo.accountName}</div>
-                    <div style={{ fontSize: '1.2rem', fontWeight: 800, letterSpacing: '0.06em' }}>{order.payTo.accountNumber}</div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '1.2rem', fontWeight: 800, letterSpacing: '0.06em' }}>{order.payTo.accountNumber}</span>
+                      <button type="button" className="btn btn-light btn-xs" onClick={() => copyAccountNumber(order.payTo.accountNumber)}>
+                        <Copy size={13} /> {copiedAcct ? 'Copied!' : 'Copy'}
+                      </button>
+                    </div>
                     <div className="tiny">Use {order.id} as the narration.</div>
                   </div>
                   {order.payment.note && <p className="banner banner-warn" style={{ margin: 0 }}>{order.payment.note}</p>}
-                  <button className="btn btn-primary" disabled={sending} onClick={sendTransferNote}>{sending ? 'Sending…' : 'I have sent the transfer'}</button>
+
+                  <label className="field">
+                    <span>Sender name (optional — helps confirm faster)</span>
+                    <input
+                      className="input"
+                      placeholder="Name on the bank account you sent from"
+                      maxLength={80}
+                      value={senderName}
+                      onChange={(e) => setSenderName(e.target.value)}
+                    />
+                  </label>
+
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    <label className="btn btn-outline btn-sm" style={{ justifyContent: 'center', cursor: 'pointer' }}>
+                      <ImagePlus size={14} /> {uploadingProof ? 'Uploading screenshot…' : proofUrl ? 'Change payment screenshot' : 'Attach payment receipt screenshot (optional)'}
+                      <input type="file" accept="image/*" hidden disabled={uploadingProof} onChange={handleProofPick} />
+                    </label>
+                    {proofUrl && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <img src={proofUrl} alt="Payment receipt" style={{ width: 56, height: 56, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--line)' }} />
+                        <span className="tiny" style={{ color: '#15803d', fontWeight: 600 }}>Receipt attached</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <button className="btn btn-primary" disabled={sending || uploadingProof} onClick={sendTransferNote}>
+                    {sending ? 'Sending…' : 'I have sent the transfer'}
+                  </button>
                   {tenant.paystackTransferEnabled && (
                     <button type="button" className="btn btn-outline btn-sm" disabled={initPaying} onClick={generateVirtualTransfer}>
                       {initPaying ? 'Generating instant account…' : 'Or generate Paystack instant auto-verify account'}
@@ -284,9 +356,11 @@ export default function Tracker() {
         <div className="row-wrap" style={{ marginTop: 6 }}>
           <a className="btn btn-outline btn-sm" href={`tel:${tenant.phone.replace(/\s/g, '')}`}><Phone size={14} /> Call restaurant</a>
           {tenant.whatsapp && <a className="btn btn-outline btn-sm" href={`https://wa.me/${tenant.whatsapp}?text=${waText}`} target="_blank" rel="noreferrer"><MessageCircle size={14} /> WhatsApp</a>}
-          <button className="btn btn-light btn-sm" onClick={() => window.print()}>
-            <Printer size={14} /> {order.payment.status === 'paid' ? 'Print receipt' : 'Print order summary'}
-          </button>
+          {order.status !== 'awaiting_payment' && (
+            <button className="btn btn-light btn-sm" onClick={() => window.print()}>
+              <Printer size={14} /> {order.payment.status === 'paid' ? 'Print receipt' : 'Print order summary'}
+            </button>
+          )}
         </div>
       </section>
     </>
@@ -331,9 +405,13 @@ export default function Tracker() {
           </>
         ) : (
           <>
-            <span className="chip chip-brand" style={{ justifySelf: 'start' }}><span className="live-dot" aria-hidden="true" /> Live</span>
-            <h2>{order.status === 'awaiting_payment' ? 'Waiting for payment confirmation' : order.status === 'placed' ? 'Waiting for the restaurant' : STATUS_LABELS[order.status]}</h2>
-            <p className="muted">{order.orderType === 'delivery' ? 'Estimated arrival' : 'Ready for pickup'} around <b>{arrival}</b></p>
+            <span className="chip chip-brand" style={{ justifySelf: 'start' }}><span className="live-dot" aria-hidden="true" /> {order.status === 'awaiting_payment' ? 'Payment required' : 'Live'}</span>
+            <h2>{order.status === 'awaiting_payment' ? 'Step 1: Complete payment to send your order to the kitchen' : order.status === 'placed' ? 'Waiting for the restaurant' : STATUS_LABELS[order.status]}</h2>
+            <p className="muted">
+              {order.status === 'awaiting_payment'
+                ? 'Your kitchen will be alerted the moment you confirm your transfer or complete payment.'
+                : <>{order.orderType === 'delivery' ? 'Estimated arrival' : 'Ready for pickup'} around <b>{arrival}</b></>}
+            </p>
             {order.delivery && order.status === 'out_for_delivery' && (
               <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
                 <div className="row-wrap">
@@ -366,7 +444,7 @@ export default function Tracker() {
         </div>
       </section>
 
-      {!ended && (
+      {!ended && order.status !== 'awaiting_payment' && (
         <section className="card">
           <div className="section-head"><h2>Progress</h2></div>
           <ol className="steps" style={{ listStyle: 'none', padding: 0, margin: 0 }}>

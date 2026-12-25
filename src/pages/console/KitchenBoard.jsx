@@ -259,7 +259,8 @@ export default function KitchenBoard() {
                 disabled={testingPush}
                 onClick={async () => {
                   const res = await sendTestPush({ tenantId: tenant.id });
-                  if (res.ok) toast.success('Test alert sent to this device.');
+                  if (res.ok && res.sent > 0) toast.success(`Test alert sent to ${res.sent} device${res.sent === 1 ? '' : 's'} — check your notification bar.`);
+                  else if (res.ok) toast.error('Alert could not reach this device. Tap Phone alerts ON to re-enable.');
                   else toast.error(res.error || 'Could not send test alert.');
                 }}
               >
@@ -298,6 +299,29 @@ export default function KitchenBoard() {
           <input type="search" aria-label="Search orders" placeholder="Search order, name, phone…" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
       </div>
+
+      {isPushSupported() && !pushActive && (
+        <div
+          className="banner"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+            background: 'color-mix(in srgb, var(--brand) 9%, #ffffff)',
+            border: '1px solid color-mix(in srgb, var(--brand) 28%, #ffffff)',
+            color: 'var(--ink)',
+          }}
+        >
+          <span style={{ fontSize: '0.86rem' }}>
+            <b>Never miss an order while on WhatsApp:</b> Turn on background phone alerts so your phone buzzes even when you leave this app.
+          </span>
+          <button type="button" className="btn btn-primary btn-sm" disabled={pushBusy} onClick={toggleBackgroundPush}>
+            <BellRing size={14} /> {pushBusy ? 'Enabling…' : 'Enable phone alerts'}
+          </button>
+        </div>
+      )}
 
       {!soundOn && orders.some((o) => o.status === 'placed') && (
         <div className="banner banner-warn">New orders are waiting and sound alerts are off.</div>
@@ -450,7 +474,12 @@ function OrderCard({ order, tenant, role, now, onAction, onReason, onResolveTran
       {order.payment.status === 'awaiting_confirmation' && (
         <div className="banner banner-warn" style={{ margin: 0 }}>
           Customer says they transferred {formatNaira(order.total)}. Check your bank app.
-          {order.payment.note && <div className="tiny" style={{ fontWeight: 700, color: 'var(--ink)' }}>Sender note: {order.payment.note}</div>}
+          {order.payment.note && <div className="tiny" style={{ fontWeight: 700, color: 'var(--ink)' }}>{order.payment.note}</div>}
+          {order.payment.proofUrl && (
+            <a href={order.payment.proofUrl} target="_blank" rel="noreferrer" className="btn btn-light btn-xs" style={{ justifySelf: 'start', marginTop: 4 }}>
+              <ExternalLink size={12} /> View payment receipt
+            </a>
+          )}
           {isManager && (
             <span className="row-wrap" style={{ width: '100%' }}>
               <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => run(() => onResolveTransfer(true))}>Payment received</button>

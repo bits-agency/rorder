@@ -93,8 +93,8 @@ export default function InstallAppBanner({ tenant }) {
           alignItems: 'center',
           gap: 12,
           padding: '12px 14px',
-          background: '#fff7ed',
-          border: '1px solid #fed7aa',
+          background: 'color-mix(in srgb, var(--brand) 9%, #ffffff)',
+          border: '1px solid color-mix(in srgb, var(--brand) 28%, #ffffff)',
           boxShadow: 'none',
           flexWrap: 'wrap',
         }}
@@ -127,10 +127,10 @@ export default function InstallAppBanner({ tenant }) {
         )}
 
         <div style={{ flex: '1 1 180px', minWidth: 0 }}>
-          <b style={{ fontSize: '0.92rem', display: 'block', lineHeight: 1.25, color: '#431407' }}>
+          <b style={{ fontSize: '0.92rem', display: 'block', lineHeight: 1.25, color: 'var(--ink)' }}>
             Install {tenant.name} app
           </b>
-          <span className="tiny" style={{ display: 'block', marginTop: 2, color: '#7c2d12' }}>
+          <span className="tiny" style={{ display: 'block', marginTop: 2, color: 'var(--brand-deep)' }}>
             Add {tenant.name} to your phone home screen for 1-tap ordering.
           </span>
         </div>

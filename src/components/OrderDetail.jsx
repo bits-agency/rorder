@@ -40,6 +40,14 @@ export default function OrderDetail({ order, tenant, onClose }) {
           <div className="grand"><span>Total</span><span>{formatNaira(order.total)}</span></div>
           <div><span>Payment</span><span>{PAYMENT_METHOD_LABELS[order.payment.method]} · {PAYMENT_LABELS[order.payment.status]}</span></div>
           {order.payment?.note && <div><span>Transfer note</span><b>{order.payment.note}</b></div>}
+          {order.payment?.proofUrl && (
+            <div className="no-print" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingTop: 6 }}>
+              <span>Payment receipt</span>
+              <a href={order.payment.proofUrl} target="_blank" rel="noreferrer" className="btn btn-outline btn-xs">
+                Open receipt image
+              </a>
+            </div>
+          )}
         </div>
 
         <div className="no-print">

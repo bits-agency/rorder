@@ -6,7 +6,7 @@ import { createPaystackBankTransferCharge, verifyPaystackTransaction, initialize
 import { openStatus } from '../../src/utils/hours.js';
 import { checkAction, isClosed } from '../../src/utils/orders.js';
 import { PHONE_PATTERN, calcTotals, phoneDigits, samePhone } from '../../src/utils/pricing.js';
-import { authorize, clearRateLimit, fail, getPlan, hitRateLimit, isPlatformActor, isTenantInt, isTenantStr, normalizePlanId, ok } from './utils.js';
+import { authorize, clearRateLimit, fail, getPlan, hitRateLimit, isPlatformActor, isTenantImg, isTenantInt, isTenantStr, normalizePlanId, ok } from './utils.js';
 import { getTenantHours } from './tenants.js';
 import { isPhoneVerified } from './otp.js';
 
@@ -451,7 +451,7 @@ export async function cancelByCustomer(token) {
   });
 }
 
-export async function markTransferSent({ token, note }) {
+export async function markTransferSent({ token, note, senderName, proofUrl }) {
   const result = await withTransaction(async () => {
     const o = await db.prepare('SELECT * FROM orders WHERE token = ?').get(token);
     if (!o) return fail('NOT_FOUND', 'Order not found.');
@@ -459,13 +459,24 @@ export async function markTransferSent({ token, note }) {
       return fail('CONFLICT', 'Payment is already resolved or order is closed.');
     }
 
+    const cleanSender = String(senderName || '').trim().slice(0, 80);
+    const cleanProof = proofUrl ? String(proofUrl).trim() : '';
+    if (cleanProof && !isTenantImg(cleanProof)) {
+      return fail('VALIDATION', 'Invalid payment receipt image.');
+    }
+
     const now = Date.now();
-    const paymentNote = note ? String(note).slice(0, 120) : o.payment_note;
+    const paymentNote = cleanSender
+      ? `Sender: ${cleanSender}`
+      : note
+        ? String(note).slice(0, 120)
+        : o.payment_note;
+    const paymentProof = cleanProof || o.payment_proof || null;
     const promoted = o.status === 'awaiting_payment';
     const nextStatus = promoted ? 'placed' : o.status;
     const res = await db.prepare(
-      "UPDATE orders SET payment_status = 'awaiting_confirmation', payment_note = ?, status = ?, created_at = ? WHERE id = ? AND payment_status = 'unpaid'"
-    ).run(paymentNote, nextStatus, promoted ? now : o.created_at, o.id);
+      "UPDATE orders SET payment_status = 'awaiting_confirmation', payment_note = ?, payment_proof = ?, status = ?, created_at = ? WHERE id = ? AND payment_status = 'unpaid'"
+    ).run(paymentNote, paymentProof, nextStatus, promoted ? now : o.created_at, o.id);
     if (!res.changes) {
       return fail('CONFLICT', 'Payment is already resolved.');
     }
@@ -475,10 +486,15 @@ export async function markTransferSent({ token, note }) {
         VALUES (?, 'status', 'placed', 'Order placed', 'customer', ?)
       `).run(o.id, now);
     }
+    const eventDesc = cleanSender
+      ? `Customer sent transfer (Sender: ${cleanSender})${cleanProof ? ' with receipt' : ''}`
+      : cleanProof
+        ? 'Customer sent transfer with payment receipt'
+        : 'Customer says the transfer was sent';
     await db.prepare(`
       INSERT INTO order_events (order_id, kind, status, note, by, at)
-      VALUES (?, 'event', ?, 'Customer says the transfer was sent', 'customer', ?)
-    `).run(o.id, nextStatus, now);
+      VALUES (?, 'event', ?, ?, 'customer', ?)
+    `).run(o.id, nextStatus, eventDesc, now);
 
     realtime.publish(`tenant:${o.tenant_id}`, { event: 'orders.changed', tenantId: o.tenant_id });
     realtime.publish(`order:${token}`, { event: 'order.changed', orderId: o.id, token });
@@ -1128,6 +1144,7 @@ async function formatOrdersBatch(orders) {
       method: o.payment_method,
       status: o.payment_status,
       note: o.payment_note || undefined,
+      proofUrl: o.payment_proof || undefined,
     },
     paymentNote: o.payment_note || undefined,
     etaMinutes: o.eta_minutes,

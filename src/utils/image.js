@@ -45,3 +45,21 @@ export async function uploadResizedImage(file, maxSide = 800, quality = 0.8) {
   }
   return dataUrl;
 }
+
+// Uploads a customer bank-transfer receipt screenshot tied to an active unpaid orderToken.
+export async function uploadOrderReceipt(file, orderToken) {
+  const dataUrl = await fileToResizedDataUrl(file, 1000, 0.82);
+  if (typeof window !== 'undefined' && import.meta.env.VITE_USE_MOCK !== 'true') {
+    const res = await fetch(`${API_BASE_URL}/api/upload-receipt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderToken, dataUrl }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.ok || !json.url) {
+      throw new Error(json.error || 'Could not upload payment screenshot.');
+    }
+    return json.url;
+  }
+  return dataUrl;
+}

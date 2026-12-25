@@ -4,7 +4,7 @@ import { join, extname, sep, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { seedDatabase, ensureSuperAdmin } from './seed.js';
 import { realtime } from './realtime.js';
-import { notifyTenantNewOrder } from './push.js';
+import { notifyTenantNewOrder, remindUnacceptedOrders } from './push.js';
 import * as handlers from './handlers.js';
 import { verifyPaystackWebhook } from './paystack.js';
 import { getUploadsDir, uploadImage } from './cloudinary.js';
@@ -192,12 +192,6 @@ export function createAppServer() {
       || req.socket.remoteAddress
       || '127.0.0.1';
 
-    if (!checkRateLimit(clientIp, 120, 60000)) {
-      res.writeHead(429, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: false, code: 'RATE_LIMITED', error: 'Too many requests. Please slow down.' }));
-      return;
-    }
-
     const origin = req.headers.origin;
     res.setHeader('Vary', 'Origin');
     const originAllowed = origin ? await isOriginAllowed(origin, req.headers.host) : false;
@@ -344,6 +338,50 @@ export function createAppServer() {
       return;
     }
 
+    // Customer payment receipt screenshot upload: POST /api/upload-receipt
+    // Authenticated by the unguessable orderToken of an active unpaid transfer order.
+    if (url.pathname === '/api/upload-receipt' && req.method === 'POST') {
+      const receiptRl = await handlers.hitRateLimit('receipt_upload', clientIp, 15, 10 * 60_000);
+      if (receiptRl.limited) {
+        res.writeHead(429, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, code: 'RATE_LIMITED', error: 'Too many uploads. Please wait a few minutes.' }));
+        return;
+      }
+      try {
+        const body = await readBody(req, 5 * 1024 * 1024);
+        const { orderToken, dataUrl } = JSON.parse(body);
+        if (!orderToken || typeof orderToken !== 'string') {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Missing order reference.' }));
+          return;
+        }
+        if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Please choose a valid image screenshot.' }));
+          return;
+        }
+        const orderRow = await db.prepare('SELECT id, tenant_id, status, payment_method, payment_status FROM orders WHERE token = ?').get(orderToken);
+        if (!orderRow || orderRow.payment_method !== 'transfer' || orderRow.payment_status === 'paid' || ['delivered', 'collected', 'cancelled', 'expired'].includes(orderRow.status)) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Receipt upload is not available for this order.' }));
+          return;
+        }
+        const uploadRes = await uploadImage(dataUrl, { folder: `${orderRow.tenant_id}_receipts` });
+        if (!uploadRes.ok) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: uploadRes.error || 'Could not upload receipt.' }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, url: uploadRes.url }));
+      } catch (err) {
+        const status = err.statusCode || 500;
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: err.message }));
+      }
+      return;
+    }
+
     // Paystack Webhook: POST /api/paystack/webhook
     if (url.pathname === '/api/paystack/webhook' && req.method === 'POST') {
       try {
@@ -419,6 +457,16 @@ export function createAppServer() {
 
     // General API dispatcher: POST /api/:endpoint
     if (url.pathname.startsWith('/api/') && req.method === 'POST') {
+      // Generous per-staff rate limit (600/min) so logged-in restaurant staff never get blocked on shared shop Wi-Fi;
+      // 180/min per IP for unauthenticated API calls (strict per-action DB limits still guard login/signup/orders/OTP).
+      const rlKey = actor ? `staff:${actor.id || actor.staffId}` : `ip:${clientIp}`;
+      const rlLimit = actor ? 600 : 180;
+      if (!checkRateLimit(rlKey, rlLimit, 60000)) {
+        res.writeHead(429, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, code: 'RATE_LIMITED', error: 'Too many requests. Please pause a moment and try again.' }));
+        return;
+      }
+
       const action = url.pathname.slice(5);
       let raw = '';
       try {
@@ -700,6 +748,7 @@ if (isEntrypoint) {
   const sweepTimer = setInterval(async () => {
     try {
       await handlers.expireStaleOrders();
+      await remindUnacceptedOrders();
       await handlers.cleanupExpiredRecords?.();
       await handlers.processSubscriptionExpiries?.();
     } catch (err) {

@@ -78,7 +78,7 @@ describe('Real Node.js PostgreSQL Backend Server API', () => {
     expect(res.ok).toBe(true);
     expect(res.order.id).toMatch(/^AFN-\d+$/);
     expect(res.order.customer.name).toBe('Kano Customer');
-    expect(res.order.status).toBe('placed');
+    expect(res.order.status).toBe('awaiting_payment');
     expect(res.order.subtotal).toBe(firstItem.price * 2);
     expect(res.order.total).toBeGreaterThan(res.order.subtotal);
     expect(res.order.payment.note).toBe('Kano Customer (Zenith Bank)');
@@ -89,9 +89,12 @@ describe('Real Node.js PostgreSQL Backend Server API', () => {
     expect(tracker.order.id).toBe(res.order.id);
     expect(tracker.order.payTo).toBeDefined(); // Bank info included for transfer
 
-    // Customer marks transfer sent
-    const transferSent = await handlers.markTransferSent({ token: res.order.token });
+    // Customer marks transfer sent with sender name -> order promotes to 'placed'
+    const transferSent = await handlers.markTransferSent({ token: res.order.token, senderName: 'Kano Customer' });
     expect(transferSent.ok).toBe(true);
+    const afterTransfer = await handlers.getOrderByToken(res.order.token);
+    expect(afterTransfer.order.status).toBe('placed');
+    expect(afterTransfer.order.payment.note).toBe('Sender: Kano Customer');
 
     const updated = await handlers.getOrderByToken(res.order.token);
     expect(updated.order.payment.status).toBe('awaiting_confirmation');

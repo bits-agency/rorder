@@ -252,3 +252,52 @@ export async function notifyTenantNewOrder(tenantId, order) {
     console.error('[Alerts] Failed notifying tenant of new order:', err?.message || err);
   }
 }
+
+const reminderCounts = new Map();
+
+/**
+ * Background sweep: re-buzzes subscribed kitchen phones at 45s and 90s if a new 'placed' order
+ * has still not been accepted, so staff on WhatsApp or with a locked screen never miss an order.
+ */
+export async function remindUnacceptedOrders() {
+  try {
+    const now = Date.now();
+    const pendingOrders = await db.prepare(`
+      SELECT o.id, o.tenant_id, o.customer_name, o.total, o.order_type, o.created_at, t.slug, t.name AS tenant_name
+      FROM orders o
+      JOIN tenants t ON t.id = o.tenant_id
+      WHERE o.status = 'placed' AND o.created_at <= ?
+    `).all(now - 45_000);
+
+    const activeIds = new Set(pendingOrders.map((o) => o.id));
+    for (const id of reminderCounts.keys()) {
+      if (!activeIds.has(id)) reminderCounts.delete(id);
+    }
+
+    for (const o of pendingOrders) {
+      const sentCount = reminderCounts.get(o.id) || 0;
+      const ageMs = now - Number(o.created_at);
+      const shouldSend = (sentCount === 0 && ageMs >= 45_000) || (sentCount === 1 && ageMs >= 90_000);
+      if (!shouldSend) continue;
+
+      reminderCounts.set(o.id, sentCount + 1);
+      const subs = await db.prepare(`
+        SELECT p.id, p.endpoint, p.p256dh, p.auth
+        FROM push_subscriptions p
+        JOIN staff s ON s.id = p.staff_id
+        WHERE p.tenant_id = ? AND s.active = 1
+      `).all(o.tenant_id);
+      if (subs.length === 0) continue;
+
+      const totalText = `₦${Math.round(Number(o.total) || 0).toLocaleString('en-NG')}`;
+      await deliverPushToRows(subs, {
+        title: `⏰ STILL WAITING: ${o.id} · ${totalText}`,
+        body: `${o.customer_name || 'Customer'} (${o.order_type === 'pickup' ? 'Pickup' : 'Delivery'}) — Tap now to accept!`,
+        url: `/staff/${o.slug}/orders`,
+        tag: `roder-order-${o.id}`,
+      });
+    }
+  } catch (err) {
+    console.error('[Alerts] Failed sending unaccepted order reminders:', err?.message || err);
+  }
+}

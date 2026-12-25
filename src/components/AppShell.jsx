@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Bell, ChevronRight, MoreHorizontal, Search, X } from 'lucide-react';
 import Modal from './Modal';
@@ -21,6 +21,23 @@ export default function AppShell({
   const navigate = useNavigate();
   const themed = tenant ? themeStyle(tenant.brandColor) : undefined;
   const [showMore, setShowMore] = useState(false);
+
+  // Propagate the active restaurant's brand CSS tokens to :root so portaled modals,
+  // dialogs, and buttons rendered inside document.body inherit the restaurant's exact colour.
+  useEffect(() => {
+    if (!tenant?.brandColor || typeof document === 'undefined') return undefined;
+    const root = document.documentElement.style;
+    const tokens = themeStyle(tenant.brandColor);
+    const entries = Object.entries(tokens);
+    const prev = entries.map(([k]) => [k, root.getPropertyValue(k)]);
+    for (const [k, v] of entries) root.setProperty(k, v);
+    return () => {
+      for (const [k, old] of prev) {
+        if (old) root.setProperty(k, old);
+        else root.removeProperty(k);
+      }
+    };
+  }, [tenant?.brandColor]);
   const mobilePrimary = nav.length > 4 ? nav.slice(0, 4) : nav;
   const mobileMoreItems = [...(nav.length > 4 ? nav.slice(4) : []), ...navSecondary];
 

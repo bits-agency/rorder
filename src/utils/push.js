@@ -25,6 +25,8 @@ async function getReadyRegistration() {
   let reg = await navigator.serviceWorker.getRegistration('/');
   if (!reg) {
     reg = await navigator.serviceWorker.register('/sw.js');
+  } else {
+    reg.update().catch(() => {});
   }
   await navigator.serviceWorker.ready;
   return reg;

@@ -273,6 +273,7 @@ describe('HTTP Server Security, RBAC, Webhooks & Contract Integration Tests', ()
     const ordId = placed.json.order.id;
     const ordToken = placed.json.order.token;
 
+    await postApi('markTransferSent', { token: ordToken, senderName: 'PIN Customer' });
     await postApi('transition', { orderId: ordId, action: 'accept' }, { cookie: ownerCookie });
     await postApi('transition', { orderId: ordId, action: 'ready' }, { cookie: ownerCookie });
     const disp = await postApi('transition', {

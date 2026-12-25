@@ -137,7 +137,7 @@ export default function WalkInPosModal({ tenant, onClose, onRecorded }) {
                       padding: '8px 10px',
                       borderRadius: 10,
                       border: qty > 0 ? '1.5px solid var(--brand)' : '1px solid var(--line)',
-                      background: qty > 0 ? '#fff7ed' : '#fff',
+                      background: qty > 0 ? 'color-mix(in srgb, var(--brand) 8%, #ffffff)' : '#fff',
                       opacity: soldOut ? 0.55 : 1,
                     }}
                   >
