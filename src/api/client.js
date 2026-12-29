@@ -84,6 +84,13 @@ function syncSessionState(name, data) {
       staff: nextStaff,
       tenants: nextTenants,
     });
+  } else if (name === 'updateAccountCredentials' && data.email) {
+    const db = getDb();
+    const staffId = db.session?.staffId;
+    if (staffId && Array.isArray(db.staff)) {
+      const nextStaff = db.staff.map((item) => (item.id === staffId ? { ...item, email: data.email } : item));
+      commit({ ...db, staff: nextStaff });
+    }
   } else if (name === 'logout') {
     const db = getDb();
     commit({ ...db, session: null });

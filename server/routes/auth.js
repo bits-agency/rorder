@@ -117,3 +117,64 @@ export async function resetPassword({ token, newPassword }) {
   });
 }
 
+export async function updateAccountCredentials(actor, { currentPassword, newEmail, newPassword, currentSessionToken } = {}) {
+  if (!actor) return fail('UNAUTHENTICATED', 'Sign in first.');
+  const staffId = actor.id || actor.staffId;
+  if (!staffId) return fail('UNAUTHENTICATED', 'Missing account identity.');
+
+  if (!currentPassword || typeof currentPassword !== 'string') {
+    return fail('VALIDATION', 'Enter your current password to confirm changes.', 'currentPassword');
+  }
+
+  const staff = await db.prepare('SELECT id, name, email, password, role, tenant_id FROM staff WHERE id = ? AND active = 1').get(staffId);
+  if (!staff) return fail('NOT_FOUND', 'Account not found.');
+
+  if (!verifyPassword(currentPassword, staff.password)) {
+    return fail('INVALID_CREDENTIALS', 'Current password is incorrect.', 'currentPassword');
+  }
+
+  const wantsEmail = newEmail !== undefined && String(newEmail).trim() !== '' && String(newEmail).trim().toLowerCase() !== String(staff.email).toLowerCase();
+  const wantsPassword = newPassword !== undefined && String(newPassword) !== '';
+
+  if (!wantsEmail && !wantsPassword) {
+    return fail('VALIDATION', 'Enter a new email address or a new password to update.');
+  }
+
+  let cleanEmail = staff.email;
+  if (wantsEmail) {
+    cleanEmail = String(newEmail).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail) || cleanEmail.length > 120) {
+      return fail('VALIDATION', 'Enter a valid email address.', 'newEmail');
+    }
+  }
+
+  if (wantsPassword && String(newPassword).length < 8) {
+    return fail('VALIDATION', 'New password must be at least 8 characters.', 'newPassword');
+  }
+
+  return withTransaction(async () => {
+    if (wantsEmail) {
+      const taken = await db.prepare('SELECT id FROM staff WHERE lower(email) = ? AND id != ?').get(cleanEmail, staff.id);
+      if (taken) {
+        return fail('CONFLICT', 'That email address is already registered to another account.', 'newEmail');
+      }
+      await db.prepare('UPDATE staff SET email = ? WHERE id = ?').run(cleanEmail, staff.id);
+    }
+
+    if (wantsPassword) {
+      await db.prepare('UPDATE staff SET password = ? WHERE id = ?').run(hashPassword(String(newPassword)), staff.id);
+      if (currentSessionToken) {
+        await db.prepare('DELETE FROM sessions WHERE staff_id = ? AND token != ?').run(staff.id, hashToken(currentSessionToken));
+      } else {
+        await db.prepare('DELETE FROM sessions WHERE staff_id = ?').run(staff.id);
+      }
+    }
+
+    return ok({
+      email: cleanEmail,
+      emailChanged: wantsEmail,
+      passwordChanged: wantsPassword,
+    });
+  });
+}
+

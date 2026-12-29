@@ -5,7 +5,7 @@ import { verifyOwnerNin } from '../kyc.js';
 import { PHONE_PATTERN } from '../../src/utils/pricing.js';
 import { validateSchedule } from '../../src/utils/hours.js';
 import { isHexColor } from '../../src/utils/color.js';
-import { isReservedSlug } from '../../src/utils/slugs.js';
+import { isReservedSlug, isValidTenantSlug } from '../../src/utils/slugs.js';
 import { authorize, canBillRole, fail, isPlatformActor, isTenantImg, isTenantInt, isTenantStr, ok } from './utils.js';
 
 export const DEFAULT_WEEKLY_HOURS = {
@@ -264,6 +264,24 @@ export async function updateTenant(actor, { tenantId, patch }) {
       if (!check) continue;
       const verdict = check(rawVal);
       if (verdict !== true) return fail('VALIDATION', verdict, k);
+    }
+
+    if ('slug' in normalizedPatch && normalizedPatch.slug !== undefined) {
+      const nextSlug = String(normalizedPatch.slug || '').trim().toLowerCase();
+      if (nextSlug !== t.slug) {
+        const canChangeSlug = actor.role === 'owner' || isPlatformActor(actor);
+        if (!canChangeSlug) {
+          return fail('FORBIDDEN', 'Only the restaurant owner can change the storefront link.', 'slug');
+        }
+        if (!isValidTenantSlug(nextSlug) || isReservedSlug(nextSlug)) {
+          return fail('VALIDATION', 'Use 3 to 40 lowercase letters, numbers, or hyphens (e.g. mama-put-kano).', 'slug');
+        }
+        const slugTaken = await db.prepare('SELECT id FROM tenants WHERE lower(slug) = ? AND id != ?').get(nextSlug, tenantId);
+        if (slugTaken) {
+          return fail('CONFLICT', 'That storefront link is already taken by another restaurant.', 'slug');
+        }
+        await db.prepare('UPDATE tenants SET slug = ? WHERE id = ?').run(nextSlug, tenantId);
+      }
     }
 
     const scalarFields = [

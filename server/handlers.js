@@ -18,6 +18,7 @@ export {
   logout,
   requestPasswordReset,
   resetPassword,
+  updateAccountCredentials,
 } from './routes/auth.js';
 
 export {

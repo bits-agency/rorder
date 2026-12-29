@@ -326,4 +326,103 @@ describe('Real Node.js PostgreSQL Backend Server API', () => {
     );
     await handlers.resetPassword({ token: rawToken2, newPassword: 'afnah-demo' });
   });
+
+  it('updates account email and password via updateAccountCredentials and revokes other sessions', async () => {
+    await db.prepare('DELETE FROM rate_limits').run();
+    const s1 = await handlers.login({ email: 'owner@afnah.ng', password: 'afnah-demo' });
+    const s2 = await handlers.login({ email: 'owner@afnah.ng', password: 'afnah-demo' });
+    expect(s1.ok && s2.ok).toBe(true);
+    const actor = await handlers.getActorFromSession(s1.session.token);
+
+    // Rejects wrong current password
+    const badPw = await handlers.updateAccountCredentials(actor, {
+      currentPassword: 'wrong-password',
+      newEmail: 'handover@afnah.ng',
+      currentSessionToken: s1.session.token,
+    });
+    expect(badPw.ok).toBe(false);
+    expect(badPw.field).toBe('currentPassword');
+
+    // Rejects short new password
+    const shortPw = await handlers.updateAccountCredentials(actor, {
+      currentPassword: 'afnah-demo',
+      newPassword: 'short',
+      currentSessionToken: s1.session.token,
+    });
+    expect(shortPw.ok).toBe(false);
+    expect(shortPw.field).toBe('newPassword');
+
+    // Rejects duplicate email belonging to another staff account
+    const otherStaff = await db.prepare("SELECT email FROM staff WHERE email != 'owner@afnah.ng' LIMIT 1").get();
+    if (otherStaff) {
+      const dupEmail = await handlers.updateAccountCredentials(actor, {
+        currentPassword: 'afnah-demo',
+        newEmail: otherStaff.email,
+        currentSessionToken: s1.session.token,
+      });
+      expect(dupEmail.ok).toBe(false);
+      expect(dupEmail.field).toBe('newEmail');
+    }
+
+    // Updates both email and password, revoking s2 while keeping s1 active
+    const okRes = await handlers.updateAccountCredentials(actor, {
+      currentPassword: 'afnah-demo',
+      newEmail: 'handover@afnah.ng',
+      newPassword: 'new-handover-password',
+      currentSessionToken: s1.session.token,
+    });
+    expect(okRes.ok).toBe(true);
+    expect(okRes.email).toBe('handover@afnah.ng');
+    expect(okRes.emailChanged).toBe(true);
+    expect(okRes.passwordChanged).toBe(true);
+
+    // Current session s1 stays valid with new email; s2 is revoked
+    const stillValid = await handlers.getActorFromSession(s1.session.token);
+    expect(stillValid).not.toBeNull();
+    expect(stillValid.email).toBe('handover@afnah.ng');
+    expect(await handlers.getActorFromSession(s2.session.token)).toBeNull();
+
+    // New credentials work for login
+    const newLogin = await handlers.login({ email: 'handover@afnah.ng', password: 'new-handover-password' });
+    expect(newLogin.ok).toBe(true);
+
+    // Restore original credentials
+    const restore = await handlers.updateAccountCredentials(stillValid, {
+      currentPassword: 'new-handover-password',
+      newEmail: 'owner@afnah.ng',
+      newPassword: 'afnah-demo',
+      currentSessionToken: s1.session.token,
+    });
+    expect(restore.ok).toBe(true);
+  });
+
+  it('allows owner to update storefront slug cleanly while blocking reserved slugs and non-owners', async () => {
+    const loginRes = await handlers.login({ email: 'owner@afnah.ng', password: 'afnah-demo' });
+    const ownerActor = await handlers.getActorFromSession(loginRes.session.token);
+
+    // Manager cannot change slug
+    const managerActor = { id: 'u-mgr-test', tenantId: 't-afnah', role: 'manager', name: 'Manager' };
+    const mgrRes = await handlers.updateTenant(managerActor, { tenantId: 't-afnah', patch: { slug: 'afnah-new-slug' } });
+    expect(mgrRes.ok).toBe(false);
+    expect(mgrRes.field).toBe('slug');
+
+    // Reserved slug rejected
+    const reservedRes = await handlers.updateTenant(ownerActor, { tenantId: 't-afnah', patch: { slug: 'pricing' } });
+    expect(reservedRes.ok).toBe(false);
+    expect(reservedRes.field).toBe('slug');
+
+    // Owner updates slug cleanly
+    const renamed = await handlers.updateTenant(ownerActor, { tenantId: 't-afnah', patch: { slug: 'afnah-kano-hub' } });
+    expect(renamed.ok).toBe(true);
+    expect(renamed.tenant.slug).toBe('afnah-kano-hub');
+
+    const byNewSlug = await handlers.getTenantBySlug('afnah-kano-hub');
+    expect(byNewSlug.ok).toBe(true);
+    expect(byNewSlug.tenant.id).toBe('t-afnah');
+
+    // Restore original slug
+    const restored = await handlers.updateTenant(ownerActor, { tenantId: 't-afnah', patch: { slug: 'afnah-dutse' } });
+    expect(restored.ok).toBe(true);
+    expect(restored.tenant.slug).toBe('afnah-dutse');
+  });
 });
