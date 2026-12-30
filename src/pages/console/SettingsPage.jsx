@@ -62,9 +62,11 @@ function useSave(tenant) {
       toast.success('Saved.');
     } else {
       setErrors({ [result.field ?? 'form']: result.error });
-      toast.error(result.error || 'Please check the highlighted field above.');
       if (result.field) {
+        toast.error('Please check the highlighted field above.');
         focusInvalidField(result.field);
+      } else {
+        toast.error(result.error || 'Could not save changes.');
       }
     }
     return result;
