@@ -92,6 +92,7 @@ function Actions({ pending, errors }) {
 function ProfileTab({ tenant }) {
   const session = useSession();
   const navigate = useNavigate();
+  const { confirm } = useFeedback();
   const canEditSlug = session?.role === 'owner' || isPlatformStaff(session?.role);
   const { save, pending, errors, setErrors } = useSave(tenant);
   const [d, setD] = useState({
@@ -139,6 +140,13 @@ function ProfileTab({ tenant }) {
     if (!canEditSlug || cleanSlug === tenant.slug) {
       delete patch.slug;
     } else {
+      const okToRename = await confirm({
+        title: 'Change storefront link?',
+        body: `Your storefront link will change from roder.com.ng/${tenant.slug} to roder.com.ng/${cleanSlug}. Any printed QR codes, shared links, or open staff tabs using the old link will stop working until updated.`,
+        confirmLabel: 'Change link',
+        danger: true,
+      });
+      if (!okToRename) return;
       patch.slug = cleanSlug;
     }
     const res = await save(patch);
@@ -299,7 +307,7 @@ function HoursTab({ tenant }) {
 
       <div>
         <div className="row"><b>Weekly schedule (Nigerian time)</b><button type="button" className="link-btn tiny" onClick={copyMonday}>Copy Monday to all days</button></div>
-        <div className="hours-grid" role="group" aria-label="Weekly opening hours">
+        <div className="hours-grid" data-field="hours" role="group" aria-label="Weekly opening hours">
           {DAYS.map((d) => {
             const h = hours[d] || { open: '09:00', close: '22:00', closed: false };
             return (
@@ -310,9 +318,9 @@ function HoursTab({ tenant }) {
                 </label>
                 {h.closed ? <span className="tiny">Closed</span> : (
                   <span className="row-wrap" style={{ flexWrap: 'nowrap' }}>
-                    <input className="input" type="time" aria-label={`${DAY_LABELS[d]} opens`} value={h.open} onChange={(e) => setDay(d, { open: e.target.value })} />
+                    <input className="input" type="time" aria-invalid={!!errors.hours} aria-label={`${DAY_LABELS[d]} opens`} value={h.open} onChange={(e) => setDay(d, { open: e.target.value })} />
                     <span className="tiny">to</span>
-                    <input className="input" type="time" aria-label={`${DAY_LABELS[d]} closes`} value={h.close} onChange={(e) => setDay(d, { close: e.target.value })} />
+                    <input className="input" type="time" aria-invalid={!!errors.hours} aria-label={`${DAY_LABELS[d]} closes`} value={h.close} onChange={(e) => setDay(d, { close: e.target.value })} />
                   </span>
                 )}
               </div>
@@ -480,8 +488,8 @@ function DeliveryTab({ tenant }) {
             <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
               {zones.map((z, i) => (
                 <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <input className="input" style={{ flex: 1, minWidth: 0 }} aria-label="Area name" placeholder="e.g. Ikeja GRA, Allen, Lekki" value={z.name} onChange={(e) => setZones((all) => all.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
-                  <input className="input" style={{ width: 96, flex: 'none' }} type="number" min="0" inputMode="numeric" aria-label="Area fee" placeholder="₦ fee" value={z.fee} onChange={(e) => setZones((all) => all.map((x, j) => (j === i ? { ...x, fee: e.target.value } : x)))} />
+                  <input className="input" {...(i === 0 ? { 'data-field': 'zones' } : {})} aria-invalid={!!errors.zones} style={{ flex: 1, minWidth: 0 }} aria-label="Area name" placeholder="e.g. Ikeja GRA, Allen, Lekki" value={z.name} onChange={(e) => { setZones((all) => all.map((x, j) => (j === i ? { ...x, name: e.target.value } : x))); if (errors.zones) setErrors((prev) => ({ ...prev, zones: undefined })); }} />
+                  <input className="input" aria-invalid={!!errors.zones} style={{ width: 96, flex: 'none' }} type="number" min="0" inputMode="numeric" aria-label="Area fee" placeholder="₦ fee" value={z.fee} onChange={(e) => { setZones((all) => all.map((x, j) => (j === i ? { ...x, fee: e.target.value } : x))); if (errors.zones) setErrors((prev) => ({ ...prev, zones: undefined })); }} />
                   <button type="button" className="icon-btn" style={{ flex: 'none' }} aria-label={`Remove ${z.name || 'area'}`} onClick={() => setZones((all) => all.filter((_, j) => j !== i))}><Trash2 size={15} /></button>
                 </div>
               ))}
@@ -661,7 +669,10 @@ function AccountSecurityTab() {
   const session = useSession();
   const { toast } = useFeedback();
   const [updateCreds, { pending }] = useMutation('updateAccountCredentials', { silent: true });
-  const [newEmail, setNewEmail] = useState(session?.email || '');
+  const isPlatform = isPlatformStaff(session?.role);
+  const [confirmPlatformSelfEdit, setConfirmPlatformSelfEdit] = useState(false);
+  const [draftEmail, setDraftEmail] = useState(null);
+  const newEmail = draftEmail ?? session?.email ?? '';
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -672,16 +683,26 @@ function AccountSecurityTab() {
   };
   const fieldProps = (k) => ({ 'data-field': k, 'aria-invalid': !!errors[k] });
 
+  const failField = (field, message) => {
+    setErrors({ [field]: message });
+    toast.error('Please check the highlighted field above.');
+    focusInvalidField(field);
+  };
+
   const onSubmit = async (e) => {
     e.preventDefault();
+    if (isPlatform && !confirmPlatformSelfEdit) {
+      setErrors({ form: 'Tick the confirmation box above before editing your Platform Admin credentials.' });
+      toast.error('Tick the confirmation box above before editing your Platform Admin credentials.');
+      return;
+    }
+
     const cleanEmail = newEmail.trim().toLowerCase();
     const emailChanged = cleanEmail && cleanEmail !== (session?.email || '').toLowerCase();
     const passwordChanged = Boolean(newPassword);
 
     if (!currentPassword) {
-      setErrors({ currentPassword: 'Enter your current password to confirm changes.' });
-      toast.error('Enter your current password to confirm changes.');
-      focusInvalidField('currentPassword');
+      failField('currentPassword', 'Enter your current password to confirm changes.');
       return;
     }
     if (!emailChanged && !passwordChanged) {
@@ -690,15 +711,15 @@ function AccountSecurityTab() {
       return;
     }
     if (passwordChanged && newPassword.length < 8) {
-      setErrors({ newPassword: 'New password must be at least 8 characters.' });
-      toast.error('New password must be at least 8 characters.');
-      focusInvalidField('newPassword');
+      failField('newPassword', 'New password must be at least 8 characters.');
+      return;
+    }
+    if (passwordChanged && newPassword.length > 128) {
+      failField('newPassword', 'New password must be 128 characters or fewer.');
       return;
     }
     if (passwordChanged && newPassword !== confirmPassword) {
-      setErrors({ confirmPassword: 'Passwords do not match.' });
-      toast.error('Passwords do not match.');
-      focusInvalidField('confirmPassword');
+      failField('confirmPassword', 'Passwords do not match.');
       return;
     }
 
@@ -713,7 +734,7 @@ function AccountSecurityTab() {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      if (res.email) setNewEmail(res.email);
+      setDraftEmail(res.email ?? null);
       toast.success(
         res.emailChanged && res.passwordChanged
           ? 'Account email and password updated. Other devices have been signed out.'
@@ -721,10 +742,11 @@ function AccountSecurityTab() {
             ? 'Password updated. Other devices have been signed out.'
             : 'Account email updated.',
       );
+    } else if (res.field) {
+      failField(res.field, res.error);
     } else {
-      setErrors({ [res.field ?? 'form']: res.error });
+      setErrors({ form: res.error });
       toast.error(res.error || 'Could not update account details.');
-      if (res.field) focusInvalidField(res.field);
     }
   };
 
@@ -733,9 +755,24 @@ function AccountSecurityTab() {
       <div>
         <h3 style={{ margin: '0 0 6px' }}>Account email &amp; password</h3>
         <p className="tiny muted" style={{ margin: 0 }}>
-          Update the login email or password for your account (<b>{session?.email || 'signed-in user'}</b>). Changing your password automatically signs out all other browsers and devices.
+          Update the login email or password for your signed-in account (<b>{session?.email || 'signed-in user'}</b>). Changing your password automatically signs out all other browsers and devices.
         </p>
       </div>
+
+      {isPlatform && (
+        <div style={{ padding: '12px 14px', borderRadius: 8, background: 'var(--amber-soft, #fffbeb)', border: '1px solid var(--amber, #f59e0b)', display: 'grid', gap: 8 }}>
+          <span style={{ fontWeight: 600, fontSize: '0.9rem', color: '#92400e' }}>
+            Platform Admin Notice — this edits YOUR admin login, not the restaurant owner’s
+          </span>
+          <span className="tiny" style={{ color: '#92400e' }}>
+            To hand over a pilot store to a restaurant owner, sign in using that restaurant owner’s account (or manage restaurant staff in the Team tab).
+          </span>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.85rem', color: '#78350f' }}>
+            <input type="checkbox" checked={confirmPlatformSelfEdit} onChange={(e) => setConfirmPlatformSelfEdit(e.target.checked)} />
+            <span>I understand — I want to update my own Platform Admin login ({session?.email})</span>
+          </label>
+        </div>
+      )}
 
       <label className="field">
         <span>Login email address</span>
@@ -743,9 +780,10 @@ function AccountSecurityTab() {
           className="input"
           type="email"
           autoComplete="email"
+          disabled={isPlatform && !confirmPlatformSelfEdit}
           {...fieldProps('newEmail')}
           value={newEmail}
-          onChange={(e) => { setNewEmail(e.target.value); clearErr('newEmail'); }}
+          onChange={(e) => { setDraftEmail(e.target.value); clearErr('newEmail'); }}
         />
         <FieldError errors={errors} name="newEmail" />
       </label>
@@ -756,6 +794,7 @@ function AccountSecurityTab() {
           className="input"
           type="password"
           autoComplete="current-password"
+          disabled={isPlatform && !confirmPlatformSelfEdit}
           {...fieldProps('currentPassword')}
           value={currentPassword}
           onChange={(e) => { setCurrentPassword(e.target.value); clearErr('currentPassword'); }}
@@ -773,6 +812,7 @@ function AccountSecurityTab() {
               type="password"
               autoComplete="new-password"
               placeholder="Leave blank to keep current"
+              disabled={isPlatform && !confirmPlatformSelfEdit}
               {...fieldProps('newPassword')}
               value={newPassword}
               onChange={(e) => { setNewPassword(e.target.value); clearErr('newPassword'); }}
@@ -786,6 +826,7 @@ function AccountSecurityTab() {
               type="password"
               autoComplete="new-password"
               placeholder="Repeat new password"
+              disabled={isPlatform && !confirmPlatformSelfEdit}
               {...fieldProps('confirmPassword')}
               value={confirmPassword}
               onChange={(e) => { setConfirmPassword(e.target.value); clearErr('confirmPassword'); }}
@@ -814,6 +855,7 @@ function KycTab({ tenant }) {
     setError(null);
     if (!/^\d{11}$/.test(nin.trim())) {
       setError('NIN must be exactly 11 numeric digits.');
+      focusInvalidField('nin');
       return;
     }
     const res = await submitKyc({ tenantId: tenant.id, nin: nin.trim(), fullName, dateOfBirth: dob });
@@ -857,11 +899,13 @@ function KycTab({ tenant }) {
             <span>11-Digit National Identification Number (NIN)</span>
             <input
               className="input"
+              data-field="nin"
+              aria-invalid={!!error}
               inputMode="numeric"
               maxLength={11}
               placeholder="e.g. 12345678901"
               value={nin}
-              onChange={(e) => setNin(e.target.value.replace(/\D/g, ''))}
+              onChange={(e) => { setNin(e.target.value.replace(/\D/g, '')); if (error) setError(null); }}
               required
             />
           </label>

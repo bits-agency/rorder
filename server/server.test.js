@@ -334,7 +334,21 @@ describe('Real Node.js PostgreSQL Backend Server API', () => {
     expect(s1.ok && s2.ok).toBe(true);
     const actor = await handlers.getActorFromSession(s1.session.token);
 
-    // Rejects wrong current password
+    // Rejects unauthenticated caller with UNAUTHORIZED (HTTP 401)
+    const unauth = await handlers.updateAccountCredentials(null, { currentPassword: 'x', newPassword: 'new-password' });
+    expect(unauth.ok).toBe(false);
+    expect(unauth.code).toBe('UNAUTHORIZED');
+
+    // Rejects overlong password (> 128 chars)
+    const hugePw = await handlers.updateAccountCredentials(actor, {
+      currentPassword: 'afnah-demo',
+      newPassword: 'a'.repeat(129),
+      currentSessionToken: s1.session.token,
+    });
+    expect(hugePw.ok).toBe(false);
+    expect(hugePw.field).toBe('newPassword');
+
+    // Rejects wrong current password and rate-limits after 5 failed attempts
     const badPw = await handlers.updateAccountCredentials(actor, {
       currentPassword: 'wrong-password',
       newEmail: 'handover@afnah.ng',
@@ -342,6 +356,16 @@ describe('Real Node.js PostgreSQL Backend Server API', () => {
     });
     expect(badPw.ok).toBe(false);
     expect(badPw.field).toBe('currentPassword');
+    for (let i = 0; i < 4; i++) {
+      await handlers.updateAccountCredentials(actor, { currentPassword: 'wrong-password', newEmail: 'handover@afnah.ng' });
+    }
+    const rateLimited = await handlers.updateAccountCredentials(actor, {
+      currentPassword: 'afnah-demo',
+      newEmail: 'handover@afnah.ng',
+    });
+    expect(rateLimited.ok).toBe(false);
+    expect(rateLimited.code).toBe('RATE_LIMITED');
+    await db.prepare('DELETE FROM rate_limits').run();
 
     // Rejects short new password
     const shortPw = await handlers.updateAccountCredentials(actor, {

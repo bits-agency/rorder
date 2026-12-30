@@ -281,6 +281,12 @@ export async function updateTenant(actor, { tenantId, patch }) {
           return fail('CONFLICT', 'That storefront link is already taken by another restaurant.', 'slug');
         }
         await db.prepare('UPDATE tenants SET slug = ? WHERE id = ?').run(nextSlug, tenantId);
+        console.info('[Tenant Slug Renamed]', JSON.stringify({
+          tenantId,
+          actorId: actor.id || actor.staffId,
+          oldSlug: t.slug,
+          newSlug: nextSlug,
+        }));
       }
     }
 

@@ -118,12 +118,20 @@ export async function resetPassword({ token, newPassword }) {
 }
 
 export async function updateAccountCredentials(actor, { currentPassword, newEmail, newPassword, currentSessionToken } = {}) {
-  if (!actor) return fail('UNAUTHENTICATED', 'Sign in first.');
+  if (!actor) return fail('UNAUTHORIZED', 'Sign in first.');
   const staffId = actor.id || actor.staffId;
-  if (!staffId) return fail('UNAUTHENTICATED', 'Missing account identity.');
+  if (!staffId) return fail('UNAUTHORIZED', 'Missing account identity.');
 
   if (!currentPassword || typeof currentPassword !== 'string') {
     return fail('VALIDATION', 'Enter your current password to confirm changes.', 'currentPassword');
+  }
+  if (currentPassword.length > 128) {
+    return fail('VALIDATION', 'Current password is too long.', 'currentPassword');
+  }
+
+  const rl = await hitRateLimit('acct_creds', staffId, 5, 10 * 60 * 1000);
+  if (rl.limited) {
+    return fail('RATE_LIMITED', 'Too many failed password attempts. Please wait a few minutes and try again.', 'currentPassword');
   }
 
   const staff = await db.prepare('SELECT id, name, email, password, role, tenant_id FROM staff WHERE id = ? AND active = 1').get(staffId);
@@ -132,6 +140,8 @@ export async function updateAccountCredentials(actor, { currentPassword, newEmai
   if (!verifyPassword(currentPassword, staff.password)) {
     return fail('INVALID_CREDENTIALS', 'Current password is incorrect.', 'currentPassword');
   }
+
+  await clearRateLimit('acct_creds', staffId);
 
   const wantsEmail = newEmail !== undefined && String(newEmail).trim() !== '' && String(newEmail).trim().toLowerCase() !== String(staff.email).toLowerCase();
   const wantsPassword = newPassword !== undefined && String(newPassword) !== '';
@@ -148,11 +158,17 @@ export async function updateAccountCredentials(actor, { currentPassword, newEmai
     }
   }
 
-  if (wantsPassword && String(newPassword).length < 8) {
-    return fail('VALIDATION', 'New password must be at least 8 characters.', 'newPassword');
+  if (wantsPassword) {
+    const pwStr = String(newPassword);
+    if (pwStr.length < 8) {
+      return fail('VALIDATION', 'New password must be at least 8 characters.', 'newPassword');
+    }
+    if (pwStr.length > 128) {
+      return fail('VALIDATION', 'New password must be 128 characters or fewer.', 'newPassword');
+    }
   }
 
-  return withTransaction(async () => {
+  const res = await withTransaction(async () => {
     if (wantsEmail) {
       const taken = await db.prepare('SELECT id FROM staff WHERE lower(email) = ? AND id != ?').get(cleanEmail, staff.id);
       if (taken) {
@@ -176,5 +192,15 @@ export async function updateAccountCredentials(actor, { currentPassword, newEmai
       passwordChanged: wantsPassword,
     });
   });
+
+  if (res.ok) {
+    console.info('[Account Security]', JSON.stringify({
+      staffId: staff.id,
+      emailChanged: wantsEmail,
+      passwordChanged: wantsPassword,
+    }));
+  }
+
+  return res;
 }
 
