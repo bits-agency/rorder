@@ -46,3 +46,30 @@ export function resetPassword(db, _actor, { token, newPassword }) {
   const staff = db.staff.map((s) => s.id === reset.staffId ? { ...s, password: newPassword } : s);
   return [{ ...db, staff, passwordResets: resets.filter((r) => r.token !== token) }, ok({ message: 'Password reset successfully. You can now sign in.' })];
 }
+
+export function updateAccountCredentials(db, actor, { currentPassword, newEmail, newPassword }) {
+  if (!actor) return [db, fail('UNAUTHORIZED', 'Sign in first.')];
+  const staff = db.staff.find((s) => s.id === actor.id && s.active);
+  if (!staff) return [db, fail('NOT_FOUND', 'Account not found.')];
+  if (!currentPassword || staff.password !== currentPassword) {
+    return [db, fail('INVALID_CREDENTIALS', 'Current password is incorrect.', 'currentPassword')];
+  }
+  const cleanEmail = newEmail ? String(newEmail).trim().toLowerCase() : staff.email;
+  const wantsEmail = cleanEmail !== staff.email.toLowerCase();
+  const wantsPassword = Boolean(newPassword);
+  if (!wantsEmail && !wantsPassword) {
+    return [db, fail('VALIDATION', 'Enter a new email address or a new password to update.')];
+  }
+  if (wantsEmail && db.staff.some((s) => s.id !== staff.id && s.email.toLowerCase() === cleanEmail)) {
+    return [db, fail('CONFLICT', 'That email address is already registered to another account.', 'newEmail')];
+  }
+  if (wantsPassword && String(newPassword).length < 8) {
+    return [db, fail('VALIDATION', 'New password must be at least 8 characters.', 'newPassword')];
+  }
+  const nextStaff = db.staff.map((s) => (
+    s.id === staff.id
+      ? { ...s, ...(wantsEmail ? { email: cleanEmail } : {}), ...(wantsPassword ? { password: String(newPassword) } : {}) }
+      : s
+  ));
+  return [{ ...db, staff: nextStaff }, ok({ email: cleanEmail, emailChanged: wantsEmail, passwordChanged: wantsPassword })];
+}

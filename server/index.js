@@ -544,6 +544,7 @@ export function createAppServer() {
           res.setHeader('Set-Cookie', 'rorder_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
         }
         else if (action === 'getSession') result = handlers.getSession(actor);
+        else if (action === 'updateAccountCredentials') result = handlers.updateAccountCredentials(actor, { ...args, currentSessionToken: sessionToken });
         else if (action === 'getPushConfig') result = handlers.getPushConfig(actor);
         else if (action === 'subscribePush') result = handlers.subscribePush(actor, { ...args, userAgent: req.headers['user-agent'] || '' });
         else if (action === 'unsubscribePush') result = handlers.unsubscribePush(actor, args);
